@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Back(log)">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="data:,">
+<title>Back(log) voice test</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--text:#000;--quiet:#6b6b70;--card:#f2f2f4;--accent:#8944ab;--link:#8944ab}
+@media (prefers-color-scheme:dark){:root{--bg:#000;--text:#fff;--quiet:#98989f;--card:#151517;--link:#da8fff}}
+*{box-sizing:border-box;margin:0}
+body{font:17px/24px -apple-system,system-ui,sans-serif;background:var(--bg);color:var(--text);max-width:480px;margin:0 auto;
+padding:calc(20px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom));display:grid;gap:16px}
+h1{font-size:34px;line-height:40px;color:var(--link)}
+h2{font-size:17px;line-height:24px}
+p,dt{color:var(--quiet)}
+section{background:var(--card);border-radius:16px;padding:16px;display:grid;gap:12px}
+button{font:inherit;font-weight:600;min-height:52px;border:0;border-radius:26px;background:var(--accent);color:#fff;width:100%;touch-action:manipulation}
+button:disabled{opacity:.4}
+button:focus-visible,textarea:focus-visible{outline:3px solid var(--link);outline-offset:2px}
+#words{color:var(--text);min-height:48px;overflow-wrap:anywhere}
+#wave{width:100%;height:64px;display:block}
+textarea{font:inherit;width:100%;min-height:80px;border:0;border-radius:12px;padding:12px;background:var(--bg);color:var(--text)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px}
+dd{margin:0;text-align:right;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<h1>Back(log)</h1>
+<p>Voice test. Tap a button, then say: “Leg press, three sets of twelve.”</p>
+
+<section>
+<h2>What I heard</h2>
+<p id="words" aria-live="polite">Nothing yet.</p>
+<canvas id="wave" aria-hidden="true"></canvas>
+<button id="a">1. Test voice</button>
+<button id="b">2. Test voice with the wave</button>
+</section>
+
+<section>
+<h2><label for="typed">3. Keyboard microphone</label></h2>
+<p>Tap the box, then tap the microphone key on the keyboard.</p>
+<textarea id="typed"></textarea>
+</section>
+
+<section>
+<h2>Results</h2>
+<dl>
+<dt>Opened from</dt><dd id="from"></dd>
+<dt>iOS or browser</dt><dd id="os"></dd>
+<dt>Voice feature</dt><dd id="has"></dd>
+<dt>Test 1</dt><dd id="r1">Not run</dd>
+<dt>Test 2</dt><dd id="r2">Not run</dd>
+<dt>Wave</dt><dd id="r3">Not run</dd>
+<dt>Times opened here</dt><dd id="n"></dd>
+</dl>
+</section>
+<p>Take a screenshot of the results. Then add this page to the Home Screen, open it from the icon, and run it again.</p>
+
+<script>
+const $ = id => document.getElementById(id);
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const home = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+$('from').textContent = home ? 'Home Screen icon' : 'Browser';
+const v = navigator.userAgent.match(/Version\/([\d.]+)/), o = navigator.userAgent.match(/OS ([\d_]+) like Mac/);
+$('os').textContent = [o && 'iOS ' + o[1].replace(/_/g, '.'), v && 'Safari ' + v[1]].filter(Boolean).join(', ') || 'Other browser';
+$('has').textContent = SR ? 'Found' : 'Missing';
+try { const n = +(localStorage.opened || 0) + 1; localStorage.opened = n; $('n').textContent = n; } catch { $('n').textContent = 'Cannot save'; }
+
+let level = 0, stopWave = null;
+async function startWave() {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  await ctx.resume();
+  const an = ctx.createAnalyser(); an.fftSize = 1024;
+  ctx.createMediaStreamSource(stream).connect(an);
+  const buf = new Uint8Array(an.fftSize), past = [], c = $('wave'), g = c.getContext('2d');
+  let on = true, peak = 0;
+  c.width = c.clientWidth * devicePixelRatio; c.height = c.clientHeight * devicePixelRatio;
+  (function draw() {
+    if (!on) return;
+    an.getByteTimeDomainData(buf);
+    let s = 0; for (const x of buf) s += ((x - 128) / 128) ** 2;
+    level = Math.sqrt(s / buf.length); peak = Math.max(peak, level);
+    past.push(level); if (past.length > 48) past.shift();
+    g.clearRect(0, 0, c.width, c.height);
+    g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--link');
+    const w = c.width / 48;
+    past.forEach((p, i) => { const h = Math.max(w * .5, Math.min(1, p * 6) * c.height); g.fillRect(i * w, (c.height - h) / 2, w * .5, h); });
+    requestAnimationFrame(draw);
+  })();
+  return () => { on = false; stream.getTracks().forEach(t => t.stop()); ctx.close(); g.clearRect(0, 0, c.width, c.height);
+    $('r3').textContent = peak > .01 ? 'Works' : 'Silent'; };
+}
+
+let busy = null;
+function finish(row, text) {
+  if (!busy) return;
+  clearTimeout(busy.timer); busy = null;
+  $(row).textContent = text;
+  if (stopWave) { stopWave(); stopWave = null; }
+  $('a').disabled = $('b').disabled = false;
+}
+function run(row, wave) {
+  if (busy) return;
+  $('a').disabled = $('b').disabled = true;
+  $(row).textContent = 'Running'; $('words').textContent = 'Listening…';
+  busy = {};
+  const me = busy, live = () => busy === me;
+  if (!SR) { $('words').textContent = 'This browser has no voice feature.'; return finish(row, 'No voice feature'); }
+  const rec = new SR(); let heard = '', problem = '';
+  rec.lang = 'en-US'; rec.interimResults = true; rec.continuous = false;
+  rec.onresult = e => { if (!live()) return; heard = [...e.results].map(r => r[0].transcript).join(' '); $('words').textContent = heard; };
+  rec.onerror = e => { problem = e.error || 'unknown'; };
+  const end = () => { if (!live()) return; if (!heard) $('words').textContent = 'No words came back.'; finish(row, heard ? 'Works' : 'Failed: ' + (problem || 'no words')); };
+  rec.onend = end;
+  me.timer = setTimeout(() => { problem = problem || 'no answer in 20 seconds'; try { rec.abort(); } catch {} end(); }, 20000);
+  // Speech must start inside the tap, so it starts before the wave.
+  try { rec.start(); } catch (e) { problem = e.name; return end(); }
+  if (wave) startWave().then(stop => { if (live()) stopWave = stop; else stop(); }, e => { $('r3').textContent = 'Failed: ' + e.name; });
+}
+$('a').onclick = () => run('r1', false);
+$('b').onclick = () => run('r2', true);
+</script>
+</body>
+</html>

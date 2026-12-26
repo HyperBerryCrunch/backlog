@@ -473,7 +473,8 @@ function sound(a, b) {
   }
   return last(row) / Math.max(a.length, b.length);
 }
-/** The known exercise that sounds like these words, if only one does: "lay press" is leg press. */
+/** The known exercise that sounds most like these words: "lay press" is leg press. The app always asks before it uses one.
+    `clear` is true if it is close and nothing else is as close. */
 function soundsLike(words, custom) {
   const key = words.map(stem).join(" ");
   if (key.length < 6 || words.length > 4) return null;
@@ -483,8 +484,10 @@ function soundsLike(words, custom) {
     const d = sound(key, k);
     if (d < best) { if (n !== name) next = best; best = d; name = n; } else if (n !== name && d < next) next = d;
   }
-  return best <= 0.2 && next - best >= 0.05 ? name : null;
+  return best <= 0.28 ? { name, clear: best <= 0.2 && next - best >= 0.05 } : null;
 }
+
+const capital = (s) => s[0].toUpperCase() + s.slice(1), unnamed = "Unnamed exercise";
 
 /** True if she stopped in the middle: "leg press three sets of". Then the app waits longer. */
 export function unfinished(text) {
@@ -499,8 +502,9 @@ export function clearest(guesses, names = []) {
   return guesses.find((g) => score(g) && read(tokens(g)).length >= read(tokens(guesses[0])).length) ?? guesses[0];
 }
 
-/** Applies one spoken or typed note to a day: adds sets, fixes numbers, renames or removes. Runs offline. */
-export function interpret(text, old, starts = {}, customNames = []) {
+/** Applies one spoken or typed note to a day: adds sets, fixes numbers, renames or removes. Runs offline.
+    `doubts` lists names it had to guess, as { heard, name }. `answers` maps heard words to the name she chose. */
+export function interpret(text, old, starts = {}, customNames = [], answers = {}) {
   const w = structuredClone(old), now = { ...starts };
   const custom = new Map();
   let customLongest = 0, focus = last(old.entries)?.id ?? null;
@@ -512,6 +516,8 @@ export function interpret(text, old, starts = {}, customNames = []) {
     }
   };
   know(customNames); know(Object.keys(starts));
+  const doubts = [];
+  const doubt = (m) => { if (m.guess && !doubts.some((d) => d.heard === m.heard)) doubts.push({ heard: m.heard, name: m.guess }); };
 
   function mentions(t, allowUnknown) {
     const s = t.map(stem), out = [];
@@ -538,9 +544,10 @@ export function interpret(text, old, starts = {}, customNames = []) {
       let a = -1, b = -1;
       for (let i = from; i < number; i++) if (!vocabulary.has(t[i])) { if (a < 0) a = i; b = i; }
       if (a < 0) continue;
-      const name = t.slice(a, b + 1).join(" "), near = soundsLike(t.slice(a, b + 1), custom);
-      if (near) { out.push({ from: a, to: b + 1, name: near, known: true }); continue; }
-      out.push({ from: a, to: b + 1, name: name[0].toUpperCase() + name.slice(1), known: false });
+      const heard = t.slice(a, b + 1).join(" "), at = { from: a, to: b + 1 };
+      if (Object.hasOwn(answers, heard)) { out.push({ ...at, name: answers[heard], known: true }); continue; }
+      const near = soundsLike(t.slice(a, b + 1), custom);
+      out.push({ ...at, name: near?.clear ? near.name : capital(heard), known: !!near?.clear, heard, guess: near?.name });
     }
     return out.sort((x, y) => x.from - y.from);
   }
@@ -646,6 +653,7 @@ export function interpret(text, old, starts = {}, customNames = []) {
       const n = lastIndex(t, (x, i) => x === "not" || (x === "of" && t[i - 1] === "instead"));
       const i = lastIndex(w.entries, (e) => e.name === ms[1].name);
       if (n >= 0 && n < ms[1].from && n >= ms[0].to && ms[1].from - n <= 2 && i >= 0) {
+        ms.forEach(doubt);
         w.entries[i].name = ms[0].name; w.entries[i].needsReview = false; focus = w.entries[i].id; return;
       }
     }
@@ -653,11 +661,12 @@ export function interpret(text, old, starts = {}, customNames = []) {
       const i = w.entries.findIndex((e) => e.id === focus);
       if (i >= 0) { if (chunk.correction || oldValue(t)) correct(t, i); else append(t, i); return; }
       const sets = readSets(t);
-      if (sets.length) { w.entries.push(newEntry("Unnamed exercise", sets, true)); focus = last(w.entries).id; }
+      if (sets.length) { w.entries.push(newEntry(unnamed, sets, true)); focus = last(w.entries).id; }
       return;
     }
     for (const [m, body] of bodies(t, ms)) {
       const i = lastIndex(w.entries, (e) => e.name === m.name);
+      if (i >= 0 || !deleting(t) || w.entries.some((e) => e.name === m.guess)) doubt(m);
       if (i >= 0) {
         focus = w.entries[i].id;
         if (chunk.correction || oldValue(body)) correct(deletes.has(t[0]) || has(t, "delete") || has(t, "remove") ? ["delete", ...body] : body, i);
@@ -681,6 +690,7 @@ export function interpret(text, old, starts = {}, customNames = []) {
     const t = [...input], removing = deleting(t), old = oldValue(t);
     if (old) t.splice(old.from, old.to - old.from, ",");
     const ms = mentions(t, true);
+    ms.forEach(doubt);
     // First number that is a weight. Reps and set counts do not count.
     const weight = (from, to) => {
       for (let i = from; i < to; i++) {
@@ -731,7 +741,7 @@ export function interpret(text, old, starts = {}, customNames = []) {
   for (const part of splitStarts(repair(tokens(text), mentions))) {
     if (part.saves) { saveStarts(part.tokens); know(Object.keys(now)); } else for (const chunk of split(part.tokens)) run(chunk);
   }
-  return { workout: w, starts: now, changes: diff(old, w, starts, now) };
+  return { workout: w, starts: now, changes: diff(old, w, starts, now), doubts };
 }
 
 // ---------------------------------------------------------------- The log
@@ -745,12 +755,26 @@ export function putWorkout(log, w) {
 }
 
 /** Runs one note against today. No changes means nothing was understood. The old log is left as it was. */
-export function note(log, text, date = Date.now()) {
-  const known = [...new Set(log.workouts.flatMap((w) => w.entries).filter((e) => !e.needsReview).map((e) => e.name))].sort();
+export function note(log, text, date = Date.now(), answers = {}) {
   const before = workoutOn(log, date), had = new Set(before.entries.flatMap((e) => e.sets).map((s) => s.id));
-  const r = interpret(text, before, log.starts, known);
+  const r = interpret(text, before, log.starts, knownNames(log), answers);
   for (const e of r.workout.entries) for (const s of e.sets) if (!had.has(s.id)) s.logged = date;
-  return { log: { ...putWorkout(log, r.workout), starts: r.starts }, changes: r.changes };
+  return { log: { ...putWorkout(log, r.workout), starts: r.starts }, changes: r.changes, doubts: r.doubts };
+}
+const knownNames = (log) => [...new Set(log.workouts.flatMap((w) => w.entries).filter((e) => !e.needsReview).map((e) => e.name))].sort();
+
+/** What she says after "It's something else". A name with numbers is a whole new note: { whole: true }.
+    A name alone is { name }, with `guess` if it only sounds like a known one. Null if there is no name. */
+export function otherName(log, text) {
+  // "One arm row" is a name here, not the number one.
+  text = text.replace(/\bone[ -](?=(arm|leg)\b)/gi, "single ");
+  const names = knownNames(log), read = (t) => interpret(t, newWorkout(0), {}, names);
+  const full = read(text), first = full.workout.entries[0];
+  if (Object.keys(full.starts).length || (first?.sets.length && first.name !== unnamed)) return { whole: true };
+  if (first?.sets.length) return null;
+  const r = read(`${text.replace(/[\s.,!?]+$/, "")} 10 reps`), name = r.workout.entries[0]?.name;
+  if (!name || name === unnamed) return null;
+  return r.doubts.length ? { name: capital(r.doubts[0].heard), guess: r.doubts[0].name } : { name };
 }
 
 const isNumber = (v) => typeof v === "number" && Number.isFinite(v);

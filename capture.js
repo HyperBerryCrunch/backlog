@@ -1,19 +1,21 @@
 // Say it, see it, done.
-import { artFor, fullDayAndTime, note, savedLine } from "./core.js";
+import { artFor, fullDayAndTime, note, otherName, savedLine } from "./core.js";
 import { ease, h, openPage, still } from "./dom.js";
 import { forget, picture } from "./art.js";
 import { Listener, canListen, problems } from "./voice.js";
 import { startWave } from "./wave.js";
 import { current, save } from "./store.js";
 
-const main = (text, press) => h("button", { class: "main", type: "button", onclick: press }, text);
-const quiet = (text, press) => h("button", { class: "quiet-button", type: "button", onclick: press }, text);
+/** A step that is leaving takes no more taps, so a double tap saves once. */
+const once = (press) => (e) => { if (!e.currentTarget.closest(".old")) press(e); };
+const main = (text, press) => h("button", { class: "main", type: "button", onclick: once(press) }, text);
+const quiet = (text, press) => h("button", { class: "quiet-button", type: "button", onclick: once(press) }, text);
 const title = (text) => h("h1", { class: "page-title", tabindex: "-1" }, text);
 
 /** Words that slide to make room, so a new word never makes the old ones jump. */
-function transcript() {
+function transcript(again) {
   const box = h("p", { class: "words" }), frame = h("div", { class: "words-frame" },
-    h("p", { class: "words hint" }, "Say what you did.", h("br"), "“Leg press, three sets of twelve.”"), box);
+    h("p", { class: "words hint" }, again ? "Say just the exercise." : "Say what you did.", h("br"), again ? "I kept the numbers." : "“Leg press, three sets of twelve.”"), box);
   return { frame, show(text) {
     frame.classList.add("has-words");
     const next = text.split(" "), old = [...box.children], was = old.map((s) => s.getBoundingClientRect());
@@ -55,50 +57,71 @@ export function openCapture({ changed, trouble }) {
     return step;
   }
 
-  function listen() {
-    if (!canListen()) return type("", problems.none);
-    const words = transcript(), canvas = h("canvas", { class: "wave", "aria-hidden": "true" });
+  /** `again` is set after "It's something else": the first note, its answers, and the names she said no to. */
+  function listen(again) {
+    if (!canListen()) return type("", problems.none, again);
+    const words = transcript(again), canvas = h("canvas", { class: "wave", "aria-hidden": "true" });
     const done = main("Done", () => listener?.finish());
     done.disabled = true;
     const mine = (listener = new Listener({
       names: [...new Set(current().workouts.flatMap((w) => w.entries.map((e) => e.name)))],
       words: (t) => { words.show(t); done.disabled = false; },
-      end: (t) => { listener = null; submit(t); },
-      fail: (why) => { listener = null; type("", problems[why]); },
+      end: (t) => { listener = null; use(t, again); },
+      fail: (why) => { listener = null; type("", problems[why], again); },
     }));
     show("listening", null, title("I’m listening"), canvas, words.frame,
       h("div", { class: "buttons" }, done, h("div", { class: "pair" },
-        quiet("Type it", () => { const t = mine.text; mine.cancel(); listener = null; type(t); }), quiet("Cancel", close))));
+        quiet("Type it", () => { const t = mine.text; mine.cancel(); listener = null; type(t, "", again); }), quiet("Cancel", close))));
     const end = startWave(canvas, (t) => mine.level(t));
     stop = () => { end(); mine.cancel(); listener = null; };
   }
 
-  function type(text = "", problem = "") {
-    const field = h("textarea", { class: "field", rows: "1", placeholder: "Leg press, 3 sets of 12", "aria-label": "What you did", enterkeyhint: "done", autocapitalize: "sentences" });
-    const ok = main("Save", () => submit(field.value, true));
+  function type(text = "", problem = "", again) {
+    const field = h("textarea", { class: "field", rows: "1", placeholder: again ? "Leg press" : "Leg press, 3 sets of 12", "aria-label": again ? "The exercise" : "What you did", enterkeyhint: "done", autocapitalize: "sentences" });
+    const ok = main("Save", () => use(field.value, again));
     const grow = () => { ok.disabled = !field.value.trim(); field.style.height = "auto"; field.style.height = `${field.scrollHeight}px`; };
     field.value = text;
     field.addEventListener("input", grow);
-    field.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); if (field.value.trim()) submit(field.value, true); } });
+    field.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); if (field.value.trim()) use(field.value, again); } });
     show("typing", field, title("Type it"), problem && h("p", { class: "problem", role: "status" }, problem), field,
       h("div", { class: "space" }), h("div", { class: "buttons" }, ok, quiet("Cancel", close)));
     grow();
     field.setSelectionRange(text.length, text.length);
   }
 
-  function submit(text) {
-    const said = text.trim(), old = current(), { log, changes } = note(old, said);
+  function use(text, again) {
+    if (!again) return submit(text);
+    const other = otherName(current(), text);
+    if (!other) return missed(text.trim(), again);
+    if (other.whole) return submit(text);
+    // She said no to this guess before, so her own words are the name.
+    if (other.guess && !again.no.includes(other.guess)) return ask({ ...again, name: other.guess });
+    submit(again.said, { ...again.answers, [again.heard]: other.name });
+  }
+
+  function submit(text, answers = {}) {
+    const said = text.trim(), old = current(), { log, changes, doubts } = note(old, said, Date.now(), answers);
+    if (doubts.length) return ask({ said, answers, no: [], ...doubts[0] });
     if (!said || !changes.length) return missed(said);
     if (!save(log)) { trouble(); return type(said); }
     changed();
     saved(said, old, log, changes);
   }
 
-  function missed(said) {
+  function ask({ said, answers, no, heard, name }) {
+    const art = artFor(name), size = Math.round(Math.min(280, innerWidth * 0.66, innerHeight * 0.36));
+    const step = show("unsure", null, title("Did you mean"),
+      h("div", { class: "guess" }, art && picture(art, size), h("h2", { class: "name" }, name)),
+      h("div", { class: "buttons" }, main("Confirm", () => submit(said, { ...answers, [heard]: name })),
+        quiet("It’s something else", () => listen({ said, answers, heard, no: [...no, name] }))));
+    stop = () => forget(step);
+  }
+
+  function missed(said, again) {
     show("missed", null, title("Nothing saved"),
-      h("p", { class: "heard" }, said ? `I heard “${said}”. Say the exercise and the numbers.` : "The strong, silent type. Say the exercise and the numbers."),
+      h("p", { class: "heard" }, again ? (said ? `I heard “${said}”. Say just the exercise.` : "Say just the exercise. I kept the numbers.") : said ? `I heard “${said}”. Say the exercise and the numbers.` : "The strong, silent type. Say the exercise and the numbers."),
       h("div", { class: "space" }),
-      h("div", { class: "buttons" }, main("Try again", listen), h("div", { class: "pair" }, quiet("Type it", () => type(said)), quiet("Cancel", close))));
+      h("div", { class: "buttons" }, main("Try again", () => listen(again)), h("div", { class: "pair" }, quiet("Type it", () => type(said, "", again)), quiet("Cancel", close))));
   }
 
   function saved(said, old, log, changes) {

@@ -1,5 +1,5 @@
 // Opens Back(log) with no signal. The version comes from web-tools/stamp.mjs.
-const version = "c4cf21c152";
+const version = "7ce6564ec4";
 const shell = `backlog-shell-${version}`, pictures = "backlog-art-1";
 const files = ["./", "styles.css", "app.js", "core.js", "exercises.js", "dom.js", "art.js", "store.js", "capture.js", "voice.js", "wave.js", "edit.js", "manifest.json"];
 

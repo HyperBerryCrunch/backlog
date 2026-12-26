@@ -1,0 +1,205 @@
+// The moving pictures. One clock for all of them, and no work while they rest or are out of sight.
+import { still } from "./dom.js";
+
+const speed = 1.3, hold = 1.19 / speed, pass = 0.03 / speed, move = 0.5 / speed;
+const trip = 2 * move + pass, cycle = 2 * (hold + trip);
+
+const cubic = (p, a, b) => ((1 - 3 * b + 3 * a) * p + (3 * b - 6 * a)) * p * p + 3 * a * p;
+const slope = (p, a, b) => 3 * (1 - 3 * b + 3 * a) * p * p + 2 * (3 * b - 6 * a) * p + 3 * a;
+/** in-out-cubic, cubic-bezier(.65, 0, .35, 1) */
+function curve(x) {
+  if (x <= 0 || x >= 1) return Math.min(1, Math.max(0, x));
+  let p = x;
+  for (let i = 0; i < 6; i++) p -= (cubic(p, 0.65, 0.35) - x) / Math.max(slope(p, 0.65, 0.35), 1e-3);
+  return cubic(Math.min(1, Math.max(0, p)), 0, 1);
+}
+function way(s) {
+  const one = 2 * curve(s / trip);
+  const two = s < move + pass ? curve(s / move) : 1 + curve((s - move - pass) / move);
+  return one + (two - one) * Math.min(1, pass * 6);
+}
+/** Where the pictures are at a time in seconds: 0 to 2, and how long they rest from here (0 while they move). */
+export function beat(time) {
+  const s = ((time % cycle) + cycle) % cycle;
+  if (s < hold) return { at: 0, rest: hold - s };
+  if (s < hold + trip) return { at: way(s - hold), rest: 0 };
+  if (s < 2 * hold + trip) return { at: 2, rest: 2 * hold + trip - s };
+  return { at: 2 - way(s - 2 * hold - trip), rest: 0 };
+}
+
+const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+function hullArea(points) {
+  const p = points.sort((a, b) => a[0] - b[0] || a[1] - b[1]), half = (list) => {
+    const out = [];
+    for (const q of list) {
+      while (out.length > 1 && cross(out.at(-2), out.at(-1), q) <= 0) out.pop();
+      out.push(q);
+    }
+    return out.slice(0, -1);
+  };
+  const hull = [...half(p), ...half([...p].reverse())];
+  let area = 0;
+  hull.forEach((a, i) => { const b = hull[(i + 1) % hull.length]; area += a[0] * b[1] - b[0] * a[1]; });
+  return Math.abs(area) / 2;
+}
+
+const soft = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/** One exercise: three poses, and the way each line takes between them. */
+class Moves {
+  constructor(buffer) {
+    const a = new Int16Array(buffer);
+    [this.width, this.height, this.side, this.fade] = a;
+    let i = 4;
+    this.poses = [];
+    for (let n = 0; n < 3; n++) {
+      const count = a[i++], chains = a[i++], ways = a[i++], size = count * 2;
+      const pose = { points: a.subarray(i, i + size), ways: [], chains: [], now: new Float32Array(size) };
+      i += size + count;
+      for (let w = 0; w < ways; w++) { pose.ways.push([a.subarray(i, i + size), a.subarray(i + size, i + 2 * size)]); i += 2 * size; }
+      for (let c = 0; c < chains; c++) { const m = a[i++]; pose.chains.push(a.subarray(i, i + m)); i += m; }
+      if (pose.chains.some((c) => !c.length || c.length !== c.byteLength / 2)) throw new Error("A picture is cut off");
+      this.poses.push(pose);
+    }
+    if (i > a.length) throw new Error("A picture is cut off");
+    // Every picture gets about the same amount of ink area, so a treadmill does not look bigger than a curl.
+    const mean = this.poses.reduce((sum, { points }) => {
+      const list = [];
+      for (let k = 0; k < points.length; k += 2) list.push([points[k] / 32, points[k + 1] / 32]);
+      return sum + hullArea(list);
+    }, 0) / 3;
+    this.fit = Math.min(1, (0.55 * Math.max(this.width, this.height)) / Math.sqrt(Math.max(mean, 1)));
+  }
+
+  #stroke(c, pose, wayIndex, t) {
+    const { points: p, now, chains } = pose, [mid, end] = pose.ways[wayIndex] ?? [p, p];
+    const u = 1 - t, a = (u * (u - t)) / 32, m = (4 * t * u) / 32, e = (t * (t - u)) / 32;
+    for (let k = 0; k < p.length; k++) now[k] = p[k] * a + mid[k] * m + end[k] * e;
+    c.beginPath();
+    for (const chain of chains) {
+      let k = chain[0] * 2;
+      c.moveTo(now[k], now[k + 1]);
+      if (chain.length === 1) c.lineTo(now[k], now[k + 1]);
+      for (let j = 1; j < chain.length; j++) { k = chain[j] * 2; c.lineTo(now[k], now[k + 1]); }
+    }
+    c.stroke();
+  }
+
+  draw(c, at, size, dots, ink) {
+    const { width: w, height: hi } = this, k = (size / Math.max(w, hi)) * this.fit, room = size * 0.2;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, c.canvas.width, c.canvas.height);
+    c.setTransform(k * dots, 0, 0, k * dots, (room + (size - w * k) / 2) * dots, (room + (size - hi * k) / 2) * dots);
+    c.lineWidth = (5 * size) / 336 / k; // the same width on screen for every picture and every pose
+    c.lineCap = c.lineJoin = "round";
+    c.strokeStyle = ink;
+    const n = Math.min(1, Math.floor(at)), t = at - n, first = 1 - soft(0.46, 0.58, t), second = soft(0.42, 0.54, t);
+    if (first > 0) { c.globalAlpha = first; this.#stroke(c, this.poses[n], n ? 1 : 0, t); }
+    if (second > 0) { c.globalAlpha = second; this.#stroke(c, this.poses[n + 1], 0, 1 - t); }
+    c.globalAlpha = 1;
+    if (this.side > 0) {
+      const f = this.fade, g = this.side === 1 ? c.createLinearGradient(0, 0, f, 0)
+        : this.side === 2 ? c.createLinearGradient(0, 0, 0, f) : c.createLinearGradient(w, 0, w - f, 0);
+      for (let s = 0; s <= 4; s++) g.addColorStop(s / 4, `rgb(0 0 0 / ${soft(0, 1, s / 4)})`);
+      c.globalCompositeOperation = "destination-in";
+      c.fillStyle = g;
+      c.fillRect(-w, -hi, w * 3, hi * 3);
+      c.globalCompositeOperation = "source-over";
+    }
+  }
+}
+
+const ready = new Map(), loading = new Map();
+function load(name) {
+  if (!loading.has(name)) {
+    loading.set(name, fetch(`art/${name}.tween`)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`No picture: ${name}`))))
+      .then((b) => { const m = new Moves(b); ready.set(name, m); return m; })
+      .catch((e) => { loading.delete(name); throw e; }));
+  }
+  return loading.get(name);
+}
+
+// ---------------------------------------------------------------- The stage
+
+const all = new Map(), seen = new Set(); // every picture on the page, and those on screen
+let frame = 0, timer = 0, ink = "#000";
+const dark = matchMedia("(prefers-color-scheme: dark)");
+const readInk = () => { ink = getComputedStyle(document.documentElement).color; };
+
+function paint(item, at) {
+  if (!item.moves) return;
+  const dots = Math.min(3, devicePixelRatio || 1), wide = Math.round(item.size * 1.4 * dots);
+  if (item.canvas.width !== wide) item.canvas.width = item.canvas.height = wide;
+  item.moves.draw(item.context, at, item.size, wide / (item.size * 1.4), ink);
+}
+const nowAt = () => (still.matches ? { at: 1, rest: Infinity } : beat(performance.now() / 1000));
+
+function tick() {
+  frame = 0;
+  if (document.hidden || !seen.size) return;
+  const { at, rest } = nowAt();
+  for (const item of seen) if (item.at !== at) { paint(item, at); if (item.moves) item.at = at; }
+  if (rest === Infinity) return;
+  if (rest > 0.03) timer = setTimeout(wake, rest * 1000 - 8);
+  else frame = requestAnimationFrame(tick);
+}
+/** Starts the loop, or lets it look again. */
+function wake() {
+  clearTimeout(timer);
+  if (!frame) frame = requestAnimationFrame(tick);
+}
+const repaint = () => { readInk(); for (const i of all.values()) i.at = null; wake(); };
+dark.addEventListener("change", repaint);
+still.addEventListener("change", repaint);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) wake(); });
+addEventListener("resize", repaint);
+addEventListener("online", () => { for (const i of seen) fetchFor(i); });
+
+function fetchFor(item) {
+  if (item.moves) return;
+  load(item.name).then((m) => {
+    item.moves = m;
+    paint(item, nowAt().at);
+    item.canvas.classList.add("in");
+    wake();
+  }, () => {}); // no picture is fine: the words are there
+}
+
+const watch = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    const item = all.get(e.target);
+    if (!item) continue;
+    if (e.isIntersecting) { seen.add(item); fetchFor(item); } else { seen.delete(item); item.canvas.width = item.canvas.height = 0; item.at = null; }
+  }
+  wake();
+}, { rootMargin: "160px 0px" });
+
+/** A picture for a card. It is decoration: the name of the exercise is next to it. */
+export function picture(name, size) {
+  const canvas = document.createElement("canvas"), box = document.createElement("span");
+  canvas.width = canvas.height = 0;
+  box.className = "picture";
+  box.style.setProperty("--size", `${size}px`);
+  box.setAttribute("aria-hidden", "true");
+  box.append(canvas);
+  const item = { name, size, canvas, context: canvas.getContext("2d"), moves: ready.get(name) ?? null, at: null };
+  all.set(box, item);
+  if (all.size === 1) readInk();
+  if (item.moves) { canvas.classList.add("in", "now"); paint(item, nowAt().at); }
+  watch.observe(box);
+  return box;
+}
+/** Call for a part of the page that goes away. */
+export function forget(root) {
+  for (const box of root.querySelectorAll(".picture")) {
+    const item = all.get(box);
+    if (!item) continue;
+    watch.unobserve(box);
+    seen.delete(item);
+    all.delete(box);
+    item.canvas.width = item.canvas.height = 0;
+  }
+}
+/** For the checks. */
+export const stage = { all, seen, load, Moves };

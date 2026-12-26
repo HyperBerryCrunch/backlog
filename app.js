@@ -1,0 +1,66 @@
+// The sheet: today first, then every earlier day.
+import { artFor, fullDay, sameDay, setLabel, trim, workoutOn } from "./core.js";
+import { h, openPage } from "./dom.js";
+import { forget, picture } from "./art.js";
+import { openCapture } from "./capture.js";
+import { openEdit } from "./edit.js";
+import { current, isLogKey, reload } from "./store.js";
+
+const today = document.querySelector("#today"), date = document.querySelector("#date"), earlier = document.querySelector("#earlier");
+const more = document.querySelector("#more"), step = 14;
+let days = step, cards = new Map();
+
+function dayCard(workout, entry, start) {
+  const art = artFor(entry.name), one = entry.sets.length === 1 && entry.sets[0].minutes !== null;
+  const row = (label, value, kind) => h("span", { class: `row ${kind}` }, h("span", null, label), value && h("span", { class: "value" }, value));
+  const rows = [
+    entry.needsReview && h("span", { class: "row check" }, "Check this one"),
+    start !== undefined && row("Starting weight", `${trim(start)} lb`, "start"),
+    ...entry.sets.map((s, i) => row(one ? "Time" : `Set ${i + 1}`, setLabel(s), "set")),
+  ].filter(Boolean);
+  return h("button", { id: `e-${entry.id}`, class: "card day", type: "button", onclick: () => openEdit(workout.id, entry.id, tell) },
+    h("span", { class: "head" }, h("span", { class: "title" }, h("span", { class: "name" }, entry.name), h("span", { class: "edit-pill" }, "Edit")), art && picture(art, 72)),
+    rows.length > 0 && h("span", { class: "line" }), rows.length > 0 && h("span", { class: "rows" }, rows));
+}
+
+/** Puts the log on the page. A card that did not change stays as it is, so nothing flashes. */
+function draw() {
+  const log = current(), now = Date.now(), first = workoutOn(log, now), used = new Map();
+  const list = (workout, starts) => h("div", { class: "cards" }, workout.entries.map((e) => {
+    const start = starts ? log.starts[e.name] : undefined, key = `${workout.id} ${e.id} ${start} ${JSON.stringify(e)}`;
+    const card = cards.get(key) ?? dayCard(workout, e, start);
+    used.set(key, card);
+    return card;
+  }));
+  const past = log.workouts.filter((w) => !sameDay(w.date, now));
+  const newDate = fullDay(now);
+  if (date.textContent !== newDate) date.textContent = newDate;
+  const todayList = first.entries.length ? list(first, true) : h("p", { class: "empty" }, "Tap the button and tell me what you did. Even if it was back.");
+  const pastList = past.slice(0, days).map((w) => h("section", { class: "earlier" }, h("h2", null, fullDay(w.date)), list(w, false)));
+  for (const [key, card] of cards) if (used.get(key) !== card) forget(card);
+  cards = used;
+  const held = document.activeElement; // the keyboard stays on the same card
+  today.replaceChildren(todayList);
+  earlier.replaceChildren(...pastList);
+  more.hidden = past.length <= days;
+  if (held !== document.activeElement && held.isConnected) held.focus({ preventScroll: true });
+}
+
+function trouble() {
+  const box = h("dialog", { class: "alert", role: "alertdialog", "aria-labelledby": "alert-title", "aria-describedby": "alert-text" },
+    h("h2", { id: "alert-title" }, "That did not save"), h("p", { id: "alert-text" }, "Please try again."));
+  const under = document.documentElement.classList.contains("covered");
+  const close = openPage(box, () => { if (under) setTimeout(() => document.documentElement.classList.add("covered"), 190); });
+  box.append(h("button", { class: "main", type: "button", autofocus: true, onclick: close }, "OK"));
+  box.querySelector("button").focus();
+}
+const tell = { changed: draw, trouble };
+
+reload();
+draw();
+document.documentElement.classList.add("ready");
+document.querySelector("#log").addEventListener("click", () => { reload(); if (!document.querySelector("dialog")) openCapture(tell); });
+new IntersectionObserver(([e]) => { if (e.isIntersecting && !more.hidden) { days += step; draw(); } }, { rootMargin: "1200px 0px" }).observe(more);
+addEventListener("storage", (e) => { if (isLogKey(e.key)) { reload(); draw(); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !document.querySelector("dialog")) { reload(); draw(); } });
+if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));

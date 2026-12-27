@@ -139,8 +139,13 @@ function tick() {
   frame = 0;
   if (document.hidden || !seen.size) return;
   const { at, rest } = nowAt();
-  for (const item of seen) if (item.at !== at) { paint(item, at); if (item.moves) item.at = at; }
-  if (rest === Infinity) return;
+  let moving = false;
+  for (const item of seen) {
+    const to = item.pose ?? at;
+    moving ||= item.pose === null;
+    if (item.at !== to) { paint(item, to); if (item.moves) item.at = to; }
+  }
+  if (rest === Infinity || !moving) return;
   if (rest > 0.03) timer = setTimeout(wake, rest * 1000 - 8);
   else frame = requestAnimationFrame(tick);
 }
@@ -160,7 +165,7 @@ function fetchFor(item) {
   if (item.moves) return;
   load(item.name).then((m) => {
     item.moves = m;
-    paint(item, nowAt().at);
+    paint(item, item.pose ?? nowAt().at);
     item.canvas.classList.add("in");
     wake();
   }, () => {}); // no picture is fine: the words are there
@@ -175,19 +180,19 @@ const watch = new IntersectionObserver((entries) => {
   wake();
 }, { rootMargin: "160px 0px" });
 
-/** A picture for a card. It is decoration: the name of the exercise is next to it. */
-export function picture(name, size) {
+/** A picture for a card. It is decoration: the name of the exercise is next to it. With a pose it stays still. */
+export function picture(name, size, pose = null) {
   const canvas = document.createElement("canvas"), box = document.createElement("span");
   canvas.width = canvas.height = 0;
   box.className = "picture";
   box.style.setProperty("--size", `${size}px`);
   box.setAttribute("aria-hidden", "true");
   box.append(canvas);
-  const item = { name, size, canvas, context: canvas.getContext("2d"), moves: ready.get(name) ?? null, at: null };
+  const item = { name, size, canvas, context: canvas.getContext("2d"), moves: ready.get(name) ?? null, at: null, pose };
   all.set(box, item);
   if (all.size === 1) readInk();
-  if (item.moves) { canvas.classList.add("in", "now"); paint(item, nowAt().at); }
-  watch.observe(box);
+  if (item.moves) { canvas.classList.add("in", "now"); paint(item, pose ?? nowAt().at); }
+  if (pose === null) watch.observe(box); else { seen.add(item); fetchFor(item); }
   return box;
 }
 /** Call for a part of the page that goes away. */
@@ -202,31 +207,32 @@ export function forget(root, only) {
   }
 }
 
-const turn = ["lat-pulldown", "squat", "treadmill-incline-walk", "bicep-curl", "leg-press", "kettlebell-swing", "seated-row", "deadlift", "forward-lunge", "machine-shoulder-press"];
-/** The first screen: one exercise does its move, then the next one takes its place. Gives back a way to stop. */
+// Each exercise in the pose that reads best as one still drawing.
+const turn = [["squat", 2], ["lat-pulldown", 2], ["treadmill-incline-walk", 0], ["bicep-curl", 0], ["leg-press", 0], ["kettlebell-swing", 0], ["seated-row", 0], ["deadlift", 1], ["forward-lunge", 0], ["machine-shoulder-press", 0]];
+const stay = 3300; // .9 s to move and 2.4 s of rest
+/** The first screen: still drawings in a row. The row moves one place to the right, rests, and moves again. Gives back a way to stop. */
 export function slideshow(place) {
   const wide = () => Math.round(Math.min(280, innerWidth * 0.66, innerHeight * 0.34));
-  let n = 0, wait = 0, box = picture(turn[0], wide());
-  place.replaceChildren(box);
-  // The change comes in the middle of a rest, when every drawing is in its first pose.
-  const later = (first) => {
+  const nth = (i) => turn[(i + turn.length) % turn.length];
+  let n = 0, wait = 0;
+  // Places in the row: -2 waits out of sight, -1 is at the left, 0 is in the middle, 1 is at the right, 2 has left.
+  const add = (i, slot) => { const box = picture(nth(i)[0], wide(), nth(i)[1]); box.dataset.slot = slot; place.append(box); return box; };
+  place.replaceChildren();
+  for (const slot of [0, -1, 1]) add(n - slot, slot);
+  const later = () => {
     clearTimeout(wait);
     if (still.matches || document.hidden) return;
-    const now = (performance.now() / 1000) % cycle;
-    wait = setTimeout(change, ((hold / 2 - now + cycle) % cycle || cycle) * 1000 + (first === true ? cycle * 1000 : 0) + 20);
-    load(turn[(n + 1) % turn.length]).catch(() => { n += 1; }); // no signal: try the one after it
+    wait = setTimeout(step, stay);
+    load(nth(n + 2)[0]).catch(() => {});
   };
-  function change() {
-    const name = turn[(n + 1) % turn.length];
-    if (ready.has(name) && !document.querySelector("dialog")) {
-      const old = box;
+  function step() {
+    // No signal: wait for the drawing, so the middle is never empty.
+    if (ready.has(nth(n + 1)[0]) && ready.has(nth(n + 2)[0]) && !document.querySelector("dialog")) {
+      for (const old of place.querySelectorAll('[data-slot="2"]')) { forget(place, old); old.remove(); }
+      add(n + 2, -2);
+      place.offsetWidth; // the new one is in its place before the row moves
+      for (const box of place.children) box.dataset.slot = +box.dataset.slot + 1;
       n = (n + 1) % turn.length;
-      box = picture(name, wide());
-      box.classList.add("next");
-      old.classList.remove("next");
-      old.classList.add("last");
-      old.addEventListener("animationend", () => { forget(place, old); old.remove(); }, { once: true });
-      place.append(box);
     }
     later();
   }
@@ -235,7 +241,7 @@ export function slideshow(place) {
     for (const b of place.children) { b.style.setProperty("--size", `${wide()}px`); const i = all.get(b); if (i) i.size = wide(); }
   };
   fit();
-  later(true); // the first drawing stays for one full turn at least
+  later();
   addEventListener("resize", fit);
   document.addEventListener("visibilitychange", later);
   still.addEventListener("change", later);

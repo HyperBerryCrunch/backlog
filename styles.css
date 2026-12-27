@@ -5,6 +5,7 @@
   --fill: rgb(0 0 0 / .06); --line: rgb(0 0 0 / .12); --wash: rgb(137 68 171 / .1); --group: #f2f2f7; --box: #fff; --veil: rgb(0 0 0 / .4);
   --ease-out-quint: cubic-bezier(.22, 1, .36, 1);
   --ease-out-expo: cubic-bezier(.16, 1, .3, 1);
+  --ease-in-out-cubic: cubic-bezier(.65, 0, .35, 1);
   --ease-in-quad: cubic-bezier(.11, 0, .5, 0);
   --sides: 20px;
   --left: max(var(--sides), env(safe-area-inset-left)); --right: max(var(--sides), env(safe-area-inset-right));
@@ -47,8 +48,12 @@ main { flex: 1; width: 100%; max-width: 640px; margin-inline: auto; padding: cal
 .blank body { align-items: center; text-align: center; padding-top: calc(env(safe-area-inset-top) + 20px); }
 .blank main { display: contents; }
 .blank :is(#earlier, #more) { display: none; }
-.blank #show { display: grid; flex: none; width: var(--size); height: var(--size); margin-top: auto; margin-bottom: 24px; }
-.blank #show .picture { grid-area: 1 / 1; }
+.blank #show { display: grid; flex: none; justify-items: center; width: 100%; height: var(--size); margin-top: auto; margin-bottom: 24px; overflow-x: clip; }
+.blank #show .picture { grid-area: 1 / 1; transform: translateX(calc(var(--slot, 0) * var(--size) * .9)); transition: transform .9s var(--ease-in-out-cubic), opacity .9s var(--ease-in-out-cubic); }
+#show [data-slot="-2"] { --slot: -2; opacity: 0; }
+#show [data-slot="-1"] { --slot: -1; opacity: .16; }
+#show [data-slot="1"] { --slot: 1; opacity: .16; }
+#show [data-slot="2"] { --slot: 2; opacity: 0; }
 .blank :is(.brand, .today-title, #date, #today, .credit) { max-width: 640px; padding-inline: var(--left) var(--right); }
 .blank .today-title { margin-top: 12px; }
 .blank .empty { max-width: 300px; margin-inline: auto; text-wrap: balance; }
@@ -63,8 +68,6 @@ main { flex: 1; width: 100%; max-width: 640px; margin-inline: auto; padding: cal
   .blank .bottom { position: static; padding-block: 12px; }
   .blank .credit { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
 }
-.picture.next { animation: show .6s var(--ease-out-quint); }
-.picture.last { animation: hide .3s var(--ease-in-quad) forwards; }
 .main { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; max-width: 600px; min-height: 60px; margin-inline: auto; border-radius: 30px; background: var(--accent); color: #fff; font-size: 20px; font-weight: 600; }
 .main svg { width: 24px; height: 24px; }
 .main:disabled { background: var(--fill); color: var(--quiet); cursor: default; }

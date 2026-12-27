@@ -191,8 +191,8 @@ export function picture(name, size) {
   return box;
 }
 /** Call for a part of the page that goes away. */
-export function forget(root) {
-  for (const box of root.querySelectorAll(".picture")) {
+export function forget(root, only) {
+  for (const box of only ? [only] : root.querySelectorAll(".picture")) {
     const item = all.get(box);
     if (!item) continue;
     watch.unobserve(box);
@@ -200,6 +200,53 @@ export function forget(root) {
     all.delete(box);
     item.canvas.width = item.canvas.height = 0;
   }
+}
+
+const turn = ["lat-pulldown", "squat", "treadmill-incline-walk", "bicep-curl", "leg-press", "kettlebell-swing", "seated-row", "deadlift", "forward-lunge", "machine-shoulder-press"];
+/** The first screen: one exercise does its move, then the next one takes its place. Gives back a way to stop. */
+export function slideshow(place) {
+  const wide = () => Math.round(Math.min(280, innerWidth * 0.66, innerHeight * 0.34));
+  let n = 0, wait = 0, box = picture(turn[0], wide());
+  place.replaceChildren(box);
+  // The change comes in the middle of a rest, when every drawing is in its first pose.
+  const later = (first) => {
+    clearTimeout(wait);
+    if (still.matches || document.hidden) return;
+    const now = (performance.now() / 1000) % cycle;
+    wait = setTimeout(change, ((hold / 2 - now + cycle) % cycle || cycle) * 1000 + (first === true ? cycle * 1000 : 0) + 20);
+    load(turn[(n + 1) % turn.length]).catch(() => { n += 1; }); // no signal: try the one after it
+  };
+  function change() {
+    const name = turn[(n + 1) % turn.length];
+    if (ready.has(name) && !document.querySelector("dialog")) {
+      const old = box;
+      n = (n + 1) % turn.length;
+      box = picture(name, wide());
+      box.classList.add("next");
+      old.classList.remove("next");
+      old.classList.add("last");
+      old.addEventListener("animationend", () => { forget(place, old); old.remove(); }, { once: true });
+      place.append(box);
+    }
+    later();
+  }
+  const fit = () => {
+    place.style.setProperty("--size", `${wide()}px`);
+    for (const b of place.children) { b.style.setProperty("--size", `${wide()}px`); const i = all.get(b); if (i) i.size = wide(); }
+  };
+  fit();
+  later(true); // the first drawing stays for one full turn at least
+  addEventListener("resize", fit);
+  document.addEventListener("visibilitychange", later);
+  still.addEventListener("change", later);
+  return () => {
+    clearTimeout(wait);
+    removeEventListener("resize", fit);
+    document.removeEventListener("visibilitychange", later);
+    still.removeEventListener("change", later);
+    forget(place);
+    place.replaceChildren();
+  };
 }
 /** For the checks. */
 export const stage = { all, seen, load, Moves };

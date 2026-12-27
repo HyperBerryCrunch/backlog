@@ -1,14 +1,14 @@
 // The sheet: today first, then every earlier day.
 import { artFor, fullDay, sameDay, setLabel, trim, workoutOn } from "./core.js";
 import { h, openPage } from "./dom.js";
-import { forget, picture } from "./art.js";
+import { forget, picture, slideshow } from "./art.js";
 import { openCapture } from "./capture.js";
 import { openEdit } from "./edit.js";
 import { current, isLogKey, reload } from "./store.js";
 
 const today = document.querySelector("#today"), date = document.querySelector("#date"), earlier = document.querySelector("#earlier");
 const more = document.querySelector("#more"), step = 14;
-let days = step, cards = new Map();
+let days = step, cards = new Map(), stopShow = null;
 
 function dayCard(workout, entry, start) {
   const art = artFor(entry.name), one = entry.sets.length === 1 && entry.sets[0].minutes !== null;
@@ -39,6 +39,10 @@ function draw() {
   const pastList = past.slice(0, days).map((w) => h("section", { class: "earlier" }, h("h2", null, fullDay(w.date)), list(w, false)));
   for (const [key, card] of cards) if (used.get(key) !== card) forget(card);
   cards = used;
+  const blank = !log.workouts.some((w) => w.entries.length); // nothing logged yet: one block in the middle
+  document.documentElement.classList.toggle("blank", blank);
+  if (blank) stopShow ??= slideshow(document.querySelector("#show"));
+  else if (stopShow) stopShow = stopShow();
   const held = document.activeElement; // the keyboard stays on the same card
   today.replaceChildren(todayList);
   earlier.replaceChildren(...pastList);

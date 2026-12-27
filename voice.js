@@ -19,23 +19,42 @@ const waveKey = "backlog.wave.2", heardKey = "backlog.heard";
 const memory = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 let off = !Recognition; // voice does not work in this browser, so the next tap goes straight to the keyboard
 
+let live = false; // the phone has listened since this page opened, so it has no more questions to ask
+let closing = null; // the last listener, until the phone says that its microphone is closed
+
 export const canListen = () => !off;
+
+/** Stops a listener. The next one must wait for it: a phone that is still closing the microphone does not hear her. */
+function release(rec) {
+  if (!rec) return;
+  const mine = (closing = { next: null });
+  const free = () => { if (closing !== mine) return; clearTimeout(limit); closing = null; mine.next?.(); };
+  const limit = setTimeout(free, 700); // some phones never say it
+  rec.onstart = rec.onresult = rec.onerror = null;
+  rec.onend = free;
+  try { rec.abort(); } catch { free(); }
+}
 
 /** Listens to one note. Make it inside the tap: iPhone needs that. Ends by itself when she stops talking. */
 export class Listener {
   constructor({ words, end, fail, names = [] }) {
-    Object.assign(this, { onwords: words, onend: end, onfail: fail, names, text: "", kept: "", over: false, tries: 0, meter: new VoiceMeter(), pulse: 0 });
+    Object.assign(this, { onwords: words, onend: end, onfail: fail, names, text: "", kept: "", over: false, tries: 0, retries: 0, meter: new VoiceMeter(), pulse: 0 });
     this.began = performance.now();
     // An iPhone gives the microphone to one listener only. The words need it, so there the wave moves with the words.
     this.useMic = !apple && memory.get(waveKey) !== "words";
     if (this.useMic) {
       try { this.audio = new (window.AudioContext ?? window.webkitAudioContext)(); this.audio.resume?.().catch(() => {}); } catch { this.useMic = false; }
     }
-    this.#listen();
+    this.#open();
     this.#quietAfter(memory.get(heardKey) ? longWait : askWait);
     this.beats = setInterval(() => this.#measure(), 20);
   }
 
+  /** Listens now, inside the tap, or as soon as the last listener is closed. */
+  #open() {
+    if (!closing) return this.#listen();
+    closing.next = () => { if (!this.over) this.#listen(); };
+  }
   #listen() {
     const r = (this.rec = new Recognition());
     r.lang = "en-US";
@@ -45,6 +64,8 @@ export class Listener {
     const began = performance.now();
     r.onstart = () => {
       if (this.over || this.rec !== r) return;
+      live = true;
+      clearTimeout(this.late);
       if (!this.text) this.#quietAfter(longWait);
       this.#openMic();
     };
@@ -66,27 +87,33 @@ export class Listener {
       this.onwords(text);
     };
     r.onerror = (e) => {
-      if (this.over || this.rec !== r || e.error === "no-speech" || e.error === "aborted") return;
+      if (this.over || this.rec !== r || e.error === "no-speech") return;
       this.error = e.error;
     };
     r.onend = () => {
       if (this.over || this.rec !== r) return;
       const e = this.error;
-      this.error = null;
+      this.error = this.rec = null; // it closed by itself, so nothing waits for it
+      clearTimeout(this.late);
       if (this.text) {
         // The phone stopped early. Keep her words and listen on, until the quiet time is over.
         const news = this.text !== this.kept;
-        if (e || (!news && performance.now() - began < 1000) || (android && !unfinished(this.text))) return this.finish();
+        if ((e && e !== "aborted") || (!news && performance.now() - began < 1000) || (android && !unfinished(this.text))) return this.finish();
         this.kept = this.text;
         return this.#listen();
       }
+      // It worked before on this page, so this is a phone that was not ready. Try again before she sees it.
+      const early = performance.now() - began < 1000;
+      if (live && this.retries < 3 && (e ? e === "aborted" || e === "audio-capture" : early)) { this.retries++; return this.#restart(); }
       if (e === "not-allowed") return this.#fail("denied");
       if (e === "service-not-allowed" || e === "language-not-supported") { off = true; return this.#fail("none"); }
       if (this.stream && !this.works && this.tries === 0) return this.#again();
-      if (e) return this.#fail("failed");
+      if (e && e !== "aborted") return this.#fail("failed");
       if (performance.now() - this.began < 1000) return this.#fail("failed"); // it never listened
       this.finish();
     };
+    // A phone that is ready starts at once. If it does not, start again.
+    if (live) this.late = setTimeout(() => { if (!this.over && this.rec === r && this.retries < 3) { this.retries++; this.#restart(); } }, 1500);
     try { r.start(); } catch { queueMicrotask(() => (this.text ? this.finish() : this.#fail("failed"))); }
   }
 
@@ -129,10 +156,11 @@ export class Listener {
     this.heardAt = undefined;
     const old = this.rec;
     this.rec = null;
-    try { old?.abort(); } catch {}
     clearTimeout(this.timer);
     clearTimeout(this.next);
-    this.next = setTimeout(() => { if (!this.over) { this.#listen(); this.#quietAfter(this.text ? thinkWait : longWait); } }, 150);
+    clearTimeout(this.late);
+    release(old);
+    this.next = setTimeout(() => { if (!this.over) { this.#open(); this.#quietAfter(this.text ? thinkWait : longWait); } }, 150);
   }
   /** Throws the words away and listens again. Nothing is saved. */
   clear() {
@@ -165,9 +193,11 @@ export class Listener {
     if (this.over) return false;
     this.over = true;
     clearTimeout(this.timer);
+    clearTimeout(this.next);
+    clearTimeout(this.late);
     clearInterval(this.beats);
     this.#closeMic();
-    try { this.rec?.abort(); } catch {}
+    release(this.rec);
     return true;
   }
   #fail(why) { if (this.#close()) this.onfail(why); }

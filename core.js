@@ -805,8 +805,89 @@ const legs = new Set(["Leg extension", "Leg curl", "Leg press", "Calf raise", "H
   "Romanian deadlift", "Hip thrust", "Glute bridge", "Glute kickback", "Step up"]);
 const back = new Set(["Lat pulldown", "Seated row", "Row", "Pull up", "Back extension", "Deadlift"]);
 
-/** The line under "Saved". The first rule that fits wins. */
+export const lines = {
+  gone: [
+    "Gone. We never speak of it.",
+    "Deleted. Never happened.",
+  ],
+  noted: [
+    "Noted. One less thing to remember.",
+    "Saved. You can forget it now.",
+  ],
+  fixed: [
+    "Fixed. Nobody saw.",
+    "Fixed. I saw nothing.",
+  ],
+  up: [
+    "Show-off.",
+    "KEEP IT UP VACHON",
+    "Vachon does it again.",
+  ],
+  over: [
+    "More than ten. Who is this?",
+    "Past ten! KEEP IT UP VACHON",
+  ],
+  tens: [
+    "You know you don't have to do 10 of everything.",
+    "Ten again. Eleven is free, you know.",
+    "Another ten. Nine and eleven feel left out.",
+    "Did ten tell you to stop, or was that you?",
+  ],
+  notBack: [
+    "Not a back workout. It only looks like one.",
+    "This does not count as back day. I checked.",
+    "That was near your back. Not the same thing.",
+    "Back? What back? I saw nothing.",
+  ],
+  leg: [
+    "Legs! They thought you forgot them.",
+    "Leg day. Stairs will be funny tomorrow.",
+    "Your legs called. They want a word.",
+  ],
+  cheers: [
+    "KEEP IT UP VACHON",
+    "That's it, Vachon. Keep going.",
+    "Look at you go, Vachon.",
+    "VACHON. UNSTOPPABLE.",
+    "Stay hard, motherfucker.",
+    "I'll remember it for you.",
+  ],
+  quotes: [
+    "“Stay hard.” David Goggins",
+    "“Who’s gonna carry the boats?” David Goggins",
+    "“Don’t stop when you’re tired, stop when you’re done.” David Goggins",
+    "“Mental toughness is a lifestyle.” David Goggins",
+    "“Get out there and get after it.” David Goggins",
+    "“Denial is the ultimate comfort zone.” David Goggins",
+  ],
+  tails: [
+    "Even if it was back.",
+    "Ten reps of something, I assume.",
+    "Your legs called.",
+    "The boats will not carry themselves.",
+    "Anything but back, right?",
+  ],
+};
+
+const looksBack = /\b(rows?|pull ?downs?|pull ups?|chin ups?|deadlifts?|lats?|back|reverse fly)\b/i;
+const seemsBack = (name) => back.has(name) || (!legs.has(name) && looksBack.test(name));
+const ten = (s) => s.reps === 10;
+
+/** The end of the line on the empty screen. One per calendar day, so it does not change each time the screen redraws. */
+export function emptyLine(date = Date.now()) {
+  const days = Math.floor((date - new Date(date).getTimezoneOffset() * 60000) / 864e5);
+  return lines.tails[Math.abs(days) % lines.tails.length];
+}
+
+/** The line under "Saved". The count of sets in the log picks from the lines that fit, so two notes in a row rarely match. */
 export function savedLine(old, now, date = Date.now()) {
+  const fit = savedLines(old, now, date);
+  const turn = now.workouts.reduce((n, w) => n + w.entries.reduce((m, e) => m + e.sets.length, 0), 0);
+  return fit[Math.floor((((turn * 618) % 1000) * fit.length) / 1000)];
+}
+
+/** Every line that fits this note. */
+export function savedLines(old, now, date = Date.now()) {
   const a = workoutOn(old, date), b = workoutOn(now, date), changes = diff(a, b, old.starts, now.starts);
   // Sets she did not have before: a new entry, or more sets at the end of one she already logged.
   const fresh = [];
@@ -817,9 +898,9 @@ export function savedLine(old, now, date = Date.now()) {
   }
   if (!fresh.length) {
     const removals = changes.filter((c) => c.kind === "removed" || (c.kind === "start" && c.after === null)).length;
-    if (changes.length && removals === changes.length) return "Gone. We never speak of it.";
+    if (changes.length && removals === changes.length) return lines.gone;
     // A starting weight also fills in sets that had no weight. That is still only a starting weight.
-    if (!removals) return changes.some((c) => c.kind === "start") ? "Noted. One less thing to remember." : "Fixed. Nobody saw.";
+    if (!removals) return changes.some((c) => c.kind === "start") ? lines.noted : lines.fixed;
   }
   const top = (sets) => sets.reduce((m, s) => (s.weight !== null && (m === null || s.weight > m) ? s.weight : m), null);
   for (const f of fresh) {
@@ -829,14 +910,19 @@ export function savedLine(old, now, date = Date.now()) {
       const e = w.entries[lastIndex(w.entries, (x) => x.name === f.name)];
       if (e && (before = top(e.sets)) !== null) break;
     }
-    if (best !== null && before !== null && best > before) return `Up ${trim(best - before)} lb. Show-off.`;
+    if (best !== null && before !== null && best > before) return lines.up.map((l) => `Up ${trim(best - before)} lb. ${l}`);
   }
-  const sets = fresh.flatMap((f) => f.sets), reps = sets.map((s) => s.reps).filter((r) => r !== null);
-  if (reps.some((r) => r > 10)) return "More than ten. Who is this?";
-  if (fresh.some((f) => legs.has(f.name))) return "Legs! They thought you forgot them.";
-  if (fresh.some((f) => back.has(f.name))) return "Back day. Called it.";
-  if (reps.length && sets.every((s) => s.reps === 10)) return "Ten. Shocking.";
-  return "I'll remember it for you.";
+  const sets = fresh.flatMap((f) => f.sets);
+  if (sets.some((s) => s.reps > 10)) return lines.over;
+  // The first time today always gets its own joke. After that the joke is one of many lines.
+  const tens = (w) => w.entries.flatMap((e) => e.sets).filter(ten).length;
+  const jokes = [
+    [lines.tens, sets.some(ten) && tens(b) > 1, tens(a) < 2],
+    [lines.notBack, fresh.some((f) => seemsBack(f.name)), !a.entries.some((e) => seemsBack(e.name))],
+    [lines.leg, fresh.some((f) => legs.has(f.name)), !a.entries.some((e) => legs.has(e.name))],
+  ].filter(([, fits]) => fits);
+  const first = jokes.filter(([, , isFirst]) => isFirst).flatMap(([l]) => l);
+  return first.length ? first : [...jokes.flatMap(([l]) => l), ...lines.cheers, ...lines.quotes];
 }
 
 // ---------------------------------------------------------------- Sound to a level

@@ -1,5 +1,5 @@
 // The sheet: today first, then every earlier day.
-import { artFor, fullDay, sameDay, setLabel, trim, workoutOn } from "./core.js";
+import { artFor, emptyLine, fullDay, sameDay, setLabel, trim, workoutOn } from "./core.js";
 import { h, openPage } from "./dom.js";
 import { forget, picture, slideshow } from "./art.js";
 import { openCapture } from "./capture.js";
@@ -35,7 +35,7 @@ function draw() {
   const past = log.workouts.filter((w) => !sameDay(w.date, now));
   const newDate = fullDay(now);
   if (date.textContent !== newDate) date.textContent = newDate;
-  const todayList = first.entries.length ? list(first, true) : h("p", { class: "empty" }, "Tap the button and tell me what you did. Even if it was back.");
+  const todayList = first.entries.length ? list(first, true) : h("p", { class: "empty" }, "Tap the button and tell me what you did. " + emptyLine(now));
   const pastList = past.slice(0, days).map((w) => h("section", { class: "earlier" }, h("h2", null, fullDay(w.date)), list(w, false)));
   for (const [key, card] of cards) if (used.get(key) !== card) forget(card);
   cards = used;

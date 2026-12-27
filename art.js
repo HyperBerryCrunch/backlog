@@ -2,6 +2,8 @@
 import { still } from "./dom.js";
 
 const speed = 1.3, hold = 1.19 / speed, pass = 0.03 / speed, move = 0.5 / speed;
+// How thick the drawings are: the first screen, and every other screen. 1 is the weight as it was drawn.
+const firstStroke = .5, stroke = .75;
 const trip = 2 * move + pass, cycle = 2 * (hold + trip);
 
 const cubic = (p, a, b) => ((1 - 3 * b + 3 * a) * p + (3 * b - 6 * a)) * p * p + 3 * a * p;
@@ -45,6 +47,8 @@ function hullArea(points) {
 
 const soft = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
+/** On the first screen every drawing sits in a frame of this one size, with this space to the next frame. 1 is the size of a picture. */
+export const frameSize = { wide: .68, high: .857, space: .115 };
 /** One exercise: three poses, and the way each line takes between them. */
 class Moves {
   constructor(buffer) {
@@ -71,6 +75,13 @@ class Moves {
     this.fit = Math.min(1, (0.55 * Math.max(this.width, this.height)) / Math.sqrt(Math.max(mean, 1)));
   }
 
+  /** One still pose, as large as the frame lets it be: how much to enlarge it (1 is the size of the picture), and the middle of its lines. */
+  seat(pose) {
+    const p = this.poses[pose].points, xs = p.filter((_, i) => !(i % 2)), ys = p.filter((_, i) => i % 2);
+    const [l, r, t, b] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)].map((v) => v / 32);
+    return { k: Math.min(frameSize.wide / (r - l), frameSize.high / (b - t)), x: (l + r) / 2, y: (t + b) / 2 };
+  }
+
   #stroke(c, pose, wayIndex, t) {
     const { points: p, now, chains } = pose, [mid, end] = pose.ways[wayIndex] ?? [p, p];
     const u = 1 - t, a = (u * (u - t)) / 32, m = (4 * t * u) / 32, e = (t * (t - u)) / 32;
@@ -85,12 +96,12 @@ class Moves {
     c.stroke();
   }
 
-  draw(c, at, size, dots, ink) {
-    const { width: w, height: hi } = this, k = (size / Math.max(w, hi)) * this.fit, room = size * 0.2;
+  draw(c, at, size, dots, ink, weight, framed = false) {
+    const { width: w, height: hi } = this, room = size * 0.2, seat = framed ? this.seat(at) : { k: this.fit / Math.max(w, hi), x: w / 2, y: hi / 2 }, k = seat.k * size;
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, c.canvas.width, c.canvas.height);
-    c.setTransform(k * dots, 0, 0, k * dots, (room + (size - w * k) / 2) * dots, (room + (size - hi * k) / 2) * dots);
-    c.lineWidth = (5 * size) / 336 / k; // the same width on screen for every picture and every pose
+    c.setTransform(k * dots, 0, 0, k * dots, (room + size / 2 - seat.x * k) * dots, (room + size / 2 - seat.y * k) * dots);
+    c.lineWidth = (weight * 5 * size) / 336 / k; // the same width on screen for every picture and every pose
     c.lineCap = c.lineJoin = "round";
     c.strokeStyle = ink;
     const n = Math.min(1, Math.floor(at)), t = at - n, first = 1 - soft(0.46, 0.58, t), second = soft(0.42, 0.54, t);
@@ -131,7 +142,7 @@ function paint(item, at) {
   if (!item.moves) return;
   const dots = Math.min(3, devicePixelRatio || 1), wide = Math.round(item.size * 1.4 * dots);
   if (item.canvas.width !== wide) item.canvas.width = item.canvas.height = wide;
-  item.moves.draw(item.context, at, item.size, wide / (item.size * 1.4), ink);
+  item.moves.draw(item.context, at, item.size, wide / (item.size * 1.4), ink, item.stroke ?? (item.pose === null ? stroke : firstStroke), item.pose !== null);
 }
 const nowAt = () => (still.matches ? { at: 1, rest: Infinity } : beat(performance.now() / 1000));
 
@@ -181,14 +192,14 @@ const watch = new IntersectionObserver((entries) => {
 }, { rootMargin: "160px 0px" });
 
 /** A picture for a card. It is decoration: the name of the exercise is next to it. With a pose it stays still. */
-export function picture(name, size, pose = null) {
+export function picture(name, size, pose = null, weight = null) {
   const canvas = document.createElement("canvas"), box = document.createElement("span");
   canvas.width = canvas.height = 0;
   box.className = "picture";
   box.style.setProperty("--size", `${size}px`);
   box.setAttribute("aria-hidden", "true");
   box.append(canvas);
-  const item = { name, size, canvas, context: canvas.getContext("2d"), moves: ready.get(name) ?? null, at: null, pose };
+  const item = { name, size, canvas, context: canvas.getContext("2d"), moves: ready.get(name) ?? null, at: null, pose, stroke: weight };
   all.set(box, item);
   if (all.size === 1) readInk();
   if (item.moves) { canvas.classList.add("in", "now"); paint(item, pose ?? nowAt().at); }
@@ -209,19 +220,24 @@ export function forget(root, only) {
 
 // Each exercise in the pose that reads best as one still drawing.
 const turn = [["squat", 2], ["lat-pulldown", 2], ["treadmill-incline-walk", 0], ["bicep-curl", 0], ["leg-press", 0], ["kettlebell-swing", 0], ["seated-row", 0], ["deadlift", 1], ["forward-lunge", 0], ["machine-shoulder-press", 0]];
-const stay = 3300; // .9 s to move and 2.4 s of rest
-/** The first screen: still drawings in a row. The row moves one place to the right, rests, and moves again. Gives back a way to stop. */
-export function slideshow(place) {
-  const wide = () => Math.round(Math.min(280, innerWidth * 0.66, innerHeight * 0.34));
+/** How the first screen moves. look: 0 carousel, 1 fade, 2 zoom, 3 rise, 4 still. move and rest are seconds. */
+export const slides = { look: 0, move: .75, rest: 2 };
+/** The first screen: still drawings that take turns. Gives back a way to stop. The sizes panel sends its own size and weight. */
+export function slideshow(place, { look, move: moving, rest, size = null, stroke: weight = null } = slides) {
+  const stay = (moving + rest) * 1000;
+  place.dataset.look = look;
+  place.style.setProperty("--move", `${moving}s`);
+  place.style.setProperty("--step", frameSize.wide + frameSize.space);
+  const wide = () => size ?? Math.round(Math.min(280, innerWidth * 0.66, innerHeight * 0.34));
   const nth = (i) => turn[(i + turn.length) % turn.length];
   let n = 0, wait = 0;
   // Places in the row: -2 waits out of sight, -1 is at the left, 0 is in the middle, 1 is at the right, 2 has left.
-  const add = (i, slot) => { const box = picture(nth(i)[0], wide(), nth(i)[1]); box.dataset.slot = slot; place.append(box); return box; };
+  const add = (i, slot) => { const box = picture(nth(i)[0], wide(), nth(i)[1], weight); box.dataset.slot = slot; place.append(box); return box; };
   place.replaceChildren();
   for (const slot of [0, -1, 1]) add(n - slot, slot);
   const later = () => {
     clearTimeout(wait);
-    if (still.matches || document.hidden) return;
+    if (look === 4 || still.matches || document.hidden) return;
     wait = setTimeout(step, stay);
     load(nth(n + 2)[0]).catch(() => {});
   };
@@ -245,7 +261,7 @@ export function slideshow(place) {
   addEventListener("resize", fit);
   document.addEventListener("visibilitychange", later);
   still.addEventListener("change", later);
-  return () => {
+  const stop = () => {
     clearTimeout(wait);
     removeEventListener("resize", fit);
     document.removeEventListener("visibilitychange", later);
@@ -253,6 +269,8 @@ export function slideshow(place) {
     forget(place);
     place.replaceChildren();
   };
+  stop.next = step; // the Play button of the sizes panel
+  return stop;
 }
 /** For the checks. */
 export const stage = { all, seen, load, Moves };

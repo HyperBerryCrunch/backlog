@@ -1,9 +1,10 @@
 // The sheet: today first, then every earlier day.
-import { artFor, emptyLine, fullDay, sameDay, setLabel, trim, workoutOn } from "./core.js";
+import { artFor, emptyLine, fullDay, quote, sameDay, setLabel, trim, workoutOn } from "./core.js";
 import { h, openPage } from "./dom.js";
 import { forget, picture, slideshow } from "./art.js";
 import { openCapture } from "./capture.js";
 import { openEdit } from "./edit.js";
+import { showQuote, start } from "./quote.js";
 import { current, isLogKey, reload } from "./store.js";
 
 const today = document.querySelector("#today"), date = document.querySelector("#date"), earlier = document.querySelector("#earlier");
@@ -19,7 +20,7 @@ function dayCard(workout, entry, start) {
     ...entry.sets.map((s, i) => row(one ? "Time" : `Set ${i + 1}`, setLabel(s), "set")),
   ].filter(Boolean);
   return h("button", { id: `e-${entry.id}`, class: "card day", type: "button", onclick: () => openEdit(workout.id, entry.id, tell) },
-    h("span", { class: "head" }, h("span", { class: "title" }, h("span", { class: "name" }, entry.name), h("span", { class: "edit-pill" }, "Edit")), art && picture(art, 72)),
+    h("span", { class: "head" }, h("span", { class: "title" }, h("span", { class: "name" }, entry.name), h("span", { class: "edit-pill" }, "Edit")), art && picture(art, 74)),
     rows.length > 0 && h("span", { class: "line" }), rows.length > 0 && h("span", { class: "rows" }, rows));
 }
 
@@ -60,11 +61,35 @@ function trouble() {
 }
 const tell = { changed: draw, trouble };
 
+// The quote: at every opening, and again when she comes back to the app. It goes up while the app is out of sight, so the sheet does not flash first.
+let opening = null;
+function nextTurn() {
+  try { const n = Number(localStorage.getItem("backlog-quote")) || 0; localStorage.setItem("backlog-quote", (n + 1) % 1000); return n; } catch { return new Date().getMinutes(); }
+}
+function cover() {
+  if (!start.on || opening || document.querySelector("dialog")) return;
+  const under = [...document.body.children].filter((e) => !e.inert);
+  under.forEach((e) => { e.inert = true; });
+  document.documentElement.classList.add("covered");
+  opening = showQuote(document.body, quote(nextTurn()), start, () => {
+    under.forEach((e) => { e.inert = false; });
+    document.documentElement.classList.remove("covered");
+    opening = null;
+  });
+}
+addEventListener("keydown", (e) => { if (opening && ["Escape", "Enter", " "].includes(e.key) && !(e.key === "Enter" && document.activeElement?.closest(".quote a"))) { e.preventDefault(); opening.close(); } });
+
 reload();
 draw();
+cover();
 document.documentElement.classList.add("ready");
+if (!document.hidden) opening?.play();
 document.querySelector("#log").addEventListener("click", () => { reload(); if (!document.querySelector("dialog")) openCapture(tell); });
 new IntersectionObserver(([e]) => { if (e.isIntersecting && !more.hidden) { days += step; draw(); } }, { rootMargin: "1200px 0px" }).observe(more);
 addEventListener("storage", (e) => { if (isLogKey(e.key)) { reload(); draw(); } });
-document.addEventListener("visibilitychange", () => { if (!document.hidden && !document.querySelector("dialog")) { reload(); draw(); } });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { cover(); return; }
+  if (!document.querySelector("dialog")) { reload(); draw(); }
+  opening?.play();
+});
 if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));

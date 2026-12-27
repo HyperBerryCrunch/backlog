@@ -1,0 +1,98 @@
+/* The quote at every opening. Sizes are points of the iPhone app: 17 points = 1rem. */
+.quote {
+  --q-unit: calc(1rem / 17);
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  container-type: size;
+  overflow: hidden;
+  background: var(--page);
+  color: var(--text);
+}
+
+.quote button { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; -webkit-tap-highlight-color: transparent; }
+
+.quote-page {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  text-align: left;
+  pointer-events: none;
+  padding:
+    calc(env(safe-area-inset-top) + var(--q-sides) * var(--q-unit))
+    calc(var(--q-sides) * var(--q-unit))
+    calc(env(safe-area-inset-bottom) + var(--q-sides) * var(--q-unit));
+}
+
+.quote button:focus { outline: none; }
+.quote button:focus-visible { outline: 3px solid currentColor; outline-offset: -8px; }
+
+.quote[data-x="1"] .quote-page { align-items: center; text-align: center; }
+.quote[data-x="2"] .quote-page { align-items: flex-end; text-align: right; }
+.quote[data-y="0"] .quote-page { justify-content: flex-start; }
+.quote[data-y="2"] .quote-page { justify-content: flex-end; }
+
+.quote .quote-back { position: absolute; inset: 0; background: var(--accent); }
+.quote[data-look="0"] .quote-back { display: none; }
+.quote[data-look="1"] { color: #fff; }
+
+.quote .quote-box { position: relative; display: block; max-width: 100%; }
+
+.quote .quote-words {
+  display: block;
+  font-size: calc(min(var(--q-text) * var(--q-unit), 18cqw, 18cqh) * var(--q-fit, 1));
+  font-weight: 700;
+  line-height: var(--q-line);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.quote .quote-words span { display: inline-block; max-width: 100%; }
+
+.quote .quote-by {
+  position: relative;
+  display: block;
+  width: fit-content;
+  margin-top: calc(var(--q-gap) * var(--q-unit));
+  font-size: calc(var(--q-name) * var(--q-unit));
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--purple);
+}
+
+.quote a.quote-by { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
+.quote a.quote-by::after { content: ""; position: absolute; inset: min(-12px, (100% - 44px) / 2) -16px; } /* room for a thumb */
+.quote a.quote-by:focus-visible { outline: 3px solid currentColor; outline-offset: 6px; }
+.quote[data-x="1"] .quote-by { margin-inline: auto; }
+.quote[data-x="2"] .quote-by { margin-left: auto; }
+
+.quote[data-look="1"] .quote-by { color: rgb(255 255 255 / .85); }
+
+/* The drawings on the first screen. A slot is a place in the row: -1 comes next, 0 is in the middle, 1 was there before. */
+.slides { display: grid; justify-items: center; height: var(--size); --move: .9s; }
+.slides .picture {
+  grid-area: 1 / 1;
+  transform: translateX(calc(var(--slot, 0) * var(--size) * var(--step)));
+  transition: transform var(--move) var(--ease-in-out-cubic), opacity var(--move) var(--ease-in-out-cubic);
+}
+.slides [data-slot="-2"] { --slot: -2; opacity: 0; }
+.slides [data-slot="-1"] { --slot: -1; opacity: .16; }
+.slides [data-slot="1"] { --slot: 1; opacity: .16; }
+.slides [data-slot="2"] { --slot: 2; opacity: 0; }
+
+/* Every other look: the old drawing leaves first, then the next one arrives in the same place. */
+.slides:not([data-look="0"]) .picture {
+  transform: none;
+  transition: transform calc(var(--move) * .35) var(--ease-in-quad), opacity calc(var(--move) * .35) var(--ease-in-quad);
+}
+.slides:not([data-look="0"]) .picture:not([data-slot="0"]) { opacity: 0; }
+.slides:not([data-look="0"]) .picture[data-slot="0"] {
+  transition: transform calc(var(--move) * .65) var(--ease-out-quint) calc(var(--move) * .35), opacity calc(var(--move) * .65) var(--ease-out-quint) calc(var(--move) * .35);
+}
+.slides[data-look="2"] .picture:is([data-slot="-1"], [data-slot="-2"]) { transform: scale(.8); }
+.slides[data-look="2"] .picture:is([data-slot="1"], [data-slot="2"]) { transform: scale(1.1); }
+.slides[data-look="3"] .picture:is([data-slot="-1"], [data-slot="-2"]) { transform: translateY(calc(var(--size) * .2)); }
+.slides[data-look="3"] .picture:is([data-slot="1"], [data-slot="2"]) { transform: translateY(calc(var(--size) * -.2)); }

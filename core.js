@@ -873,6 +873,21 @@ const looksBack = /\b(rows?|pull ?downs?|pull ups?|chin ups?|deadlifts?|lats?|ba
 const seemsBack = (name) => back.has(name) || (!legs.has(name) && looksBack.test(name));
 const ten = (s) => s.reps === 10;
 
+/** A page that has each quote, in the same order as `lines.quotes`. Each one was read on 2026-12-26. */
+export const quoteLinks = [
+  "https://www.hubermanlab.com/episode/david-goggins-how-to-build-immense-inner-strength",
+  "https://www.hubermanlab.com/episode/david-goggins-how-to-build-immense-inner-strength",
+  "https://www.yahoo.com/lifestyle/55-inspirational-david-goggins-quotes-133000852.html",
+  "https://www.yahoo.com/lifestyle/55-inspirational-david-goggins-quotes-133000852.html#:~:text=Mental%20toughness%20is%20a%20lifestyle",
+  "https://www.yahoo.com/lifestyle/55-inspirational-david-goggins-quotes-133000852.html#:~:text=Greatness%20pulls%20mediocrity",
+  "https://davidgoggins.com/wp-content/uploads/2022/05/CantHurtMe-Intro.pdf",
+];
+/** The quote for one opening of the app. They take turns. */
+export function quote(turn) {
+  const n = lines.quotes.length, i = ((turn % n) + n) % n, line = lines.quotes[i], end = line.lastIndexOf("”") + 1;
+  return { text: line.slice(0, end), by: line.slice(end).trim(), link: quoteLinks[i] };
+}
+
 /** The end of the line on the empty screen. One per calendar day, so it does not change each time the screen redraws. */
 export function emptyLine(date = Date.now()) {
   const days = Math.floor((date - new Date(date).getTimezoneOffset() * 60000) / 864e5);

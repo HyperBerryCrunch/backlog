@@ -31,7 +31,7 @@ h1, h2, .name, .value, .detail, .heard, .said { overflow-wrap: anywhere; }
 main { flex: 1; width: 100%; max-width: 640px; margin-inline: auto; padding: calc(env(safe-area-inset-top) + 20px) var(--right) 32px var(--left); }
 .brand { font-size: var(--t32); line-height: 1.2; font-weight: 700; color: var(--purple); }
 .today-title { margin-top: 16px; font-size: var(--t16); font-weight: 700; }
-#date { margin: 4px 0 17px; min-height: 1.3em; font-size: var(--t15); color: var(--quiet); }
+#date { margin: 4px 0 17px; min-height: 1.3em; font-size: var(--t14); color: var(--quiet); }
 .cards { display: grid; gap: 12px; }
 .empty { font-size: var(--t16); line-height: 1.4; color: var(--quiet); }
 .earlier { margin-top: 32px; content-visibility: auto; contain-intrinsic-size: auto 600px; }
@@ -44,16 +44,11 @@ main { flex: 1; width: 100%; max-width: 640px; margin-inline: auto; padding: cal
 
 .bottom { position: sticky; bottom: 0; background: var(--page); padding: 24px var(--right) calc(24px + env(safe-area-inset-bottom)) var(--left); }
 /* Nothing logged yet: the drawing, the words and the button are one block in the middle. */
-#show { display: none; }
+:root:not(.blank) #show { display: none; }
 .blank body { align-items: center; text-align: center; padding-top: calc(env(safe-area-inset-top) + 20px); }
 .blank main { display: contents; }
 .blank :is(#earlier, #more) { display: none; }
-.blank #show { display: grid; flex: none; justify-items: center; width: 100%; height: var(--size); margin-top: auto; margin-bottom: 24px; overflow-x: clip; }
-.blank #show .picture { grid-area: 1 / 1; transform: translateX(calc(var(--slot, 0) * var(--size) * .9)); transition: transform .9s var(--ease-in-out-cubic), opacity .9s var(--ease-in-out-cubic); }
-#show [data-slot="-2"] { --slot: -2; opacity: 0; }
-#show [data-slot="-1"] { --slot: -1; opacity: .16; }
-#show [data-slot="1"] { --slot: 1; opacity: .16; }
-#show [data-slot="2"] { --slot: 2; opacity: 0; }
+.blank #show { flex: none; width: 100%; margin-top: auto; margin-bottom: 24px; overflow-x: clip; }
 .blank :is(.brand, .today-title, #date, #today, .credit) { max-width: 640px; padding-inline: var(--left) var(--right); }
 .blank .today-title { margin-top: 12px; }
 .blank .empty { max-width: 300px; margin-inline: auto; text-wrap: balance; }
@@ -77,11 +72,11 @@ main { flex: 1; width: 100%; max-width: 640px; margin-inline: auto; padding: cal
 /* Cards */
 .card { display: block; width: 100%; min-width: 0; padding: 18px; border-radius: 10px; background: var(--fill); text-align: start; overflow: clip; overflow-clip-margin: 6px; }
 .day { user-select: text; -webkit-user-select: text; }
-.head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 10px; min-width: 0; }
 .name { min-width: 0; font-size: var(--t22); line-height: 1.25; font-weight: 600; }
 .edit-pill { display: inline-flex; align-items: center; min-height: 24px; padding: 0 12px; border-radius: 99px; background: var(--wash); color: var(--purple); font-size: calc(14.4rem / 17); line-height: 1.2; font-weight: 600; }
-.line { display: block; height: 1px; margin: 10px -18px 14px; background: var(--line); }
+.line { display: block; height: 1px; margin: 16px -18px 16px; background: var(--line); }
 .rows { display: grid; gap: 10px; font-size: var(--t16); }
 .row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; color: var(--quiet); }
 .row .value { font-variant-numeric: tabular-nums; }
@@ -123,10 +118,10 @@ dialog { color: inherit; border: 0; padding: 0; }
 .heard { margin-top: 12px; font-size: var(--t20); line-height: 1.4; }
 
 .saved { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
-.date { margin-top: 12px; font-size: var(--t15); color: var(--quiet); }
-.joke { margin-top: 18px; font-size: var(--t16); line-height: 1.5; font-weight: 500; }
-.said { margin-top: 10px; font-size: var(--t16); line-height: 1.5; color: var(--quiet); }
-.changes { flex: 1 0 auto; display: grid; align-content: start; gap: 12px; list-style: none; padding: 20px 0; }
+.date { margin-top: 8px; font-size: var(--t15); color: var(--quiet); }
+.joke { margin-top: 24px; font-size: var(--t16); line-height: 1.45; font-weight: 500; }
+.said { margin-top: 8px; font-size: var(--t16); line-height: 1.45; color: var(--quiet); }
+.changes { flex: 1 0 auto; display: grid; align-content: start; gap: 12px; list-style: none; padding: 24px 0 20px; }
 .saved .buttons { position: sticky; bottom: calc(-24px - env(safe-area-inset-bottom)); margin-bottom: calc(-24px - env(safe-area-inset-bottom)); padding: 12px 0 calc(24px + env(safe-area-inset-bottom)); background: var(--page); }
 .kind { margin-bottom: 4px; font-size: var(--t14); font-weight: 500; color: var(--quiet); }
 .detail-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

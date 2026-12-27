@@ -1,4 +1,4 @@
-// The logic of Back(log): speech to numbers, numbers to sets, corrections, starting weights and the saved lines.
+// The logic of Back(log): words to numbers, numbers to sets, corrections, starting weights and the saved lines.
 // It is a port of Sources/GymCore in the iPhone app, and gives the same answers. No screen code lives here.
 import { common, more, commonArt, everyday } from "./exercises.js";
 
@@ -25,11 +25,40 @@ const noise = new Set(["more", "about", "like", "around", "uh", "um", "uhh", "um
 const pronounBefore = new Set(["that", "this", "last", "first", "second", "third", "next", "each", "other"]);
 const pick = (table, word) => (word !== undefined && Object.hasOwn(table, word) ? table[word] : null);
 
+// Short words people type, as the words the lists know.
+const shorts = { db: ["dumbbell"], dbs: ["dumbbell"], bb: ["barbell"], kb: ["kettlebell"], kbs: ["kettlebell"], ohp: ["overhead", "press"], dl: ["deadlift"], dls: ["deadlift"], wt: ["weight"], bw: [] };
+const long = (words) => words.flatMap((w) => pick(shorts, w) ?? [w]);
+const distance = new Set(["mile", "miles", "mi", "km", "kms", "k", "kilometer", "kilometers", "meter", "meters", "metre", "metres", "yard", "yards", "yd", "yds", "feet", "ft", "calorie", "calories", "cal", "cals", "steps", "floors", "flights"]);
+const notWeight = String.raw`(?![\d.])(?!\s*(?:x|set|rep|time|min|sec|hour|hr|mile|mi\b|km|k\b|[,/]\s*\d))`;
+const crossThenWeight = new RegExp(String.raw`(\d+\s*x\s*\d+(?:\s*reps?)?|\d+\s*reps?)\s+(\d+(?:\.\d+)?)${notWeight}`, "g");
+const repList = new RegExp(String.raw`(?<![\d.,/])(\d{1,2}(?:\s*[,/]\s*\d{1,2}){2,})(?![\d.])(?:\s*reps?\b)?(?:\s*(?:at|@|x|with|-)?\s*(\d+(?:\.\d+)?)${notWeight}(\s*(?:lbs?|pounds?|kgs?|kilos?)\b)?)?`, "g");
+
+const weightList = new RegExp(String.raw`(\d+)\s*(?:x|sets?\s*of)\s*(\d+)(?:\s*reps?)?\s*(?:at|@|with)?\s*(\d+(?:\.\d+)?(?:\s*[,/]\s*\d+(?:\.\d+)?)+)${notWeight}(\s*(?:lbs?|pounds?|kgs?|kilos?)\b)?`, "g");
+
+/** The short ways to type numbers, in the words the rest understands: "3x10 15", "12/12/10 at 90", "1 hr 30 min". */
+function typed(s) {
+  return oneSide(s).replace(/(\d)\s*\*\s*(?=\d)/g, "$1 x ").replace(/(\d)\s*#/g, "$1 lb").replace(/(\d)\s*(?:hrs?|h)\b/g, "$1 hour").replace(/(\d)\s*m\b/g, "$1 min")
+    .replace(/(\d+)\s*hours?\s*(?:and\s*)?(\d+)\s*min(?:ute)?s?\b/g, (_, a, b) => `${Number(a) * 60 + Number(b)} min`)
+    .replace(weightList, (all, count, reps, list, unit) => { // "3x10 at 30, 35, 40"
+      const w = list.split(/[,/]/).map((x) => x.trim());
+      return w.length === Number(count) ? w.map((x) => `${reps} reps at ${x}${unit ?? ""}`).join(", ") : all;
+    })
+    .replace(repList, (all, list, weight, unit) => {
+      const reps = list.split(/[,/]/).map((x) => x.trim());
+      if (reps.some((x) => Number(x) > 30 || Number(x) < 1)) return all; // "90, 10, 10" starts with a weight
+      return " " + reps.map((x) => `${x} reps${weight ? ` at ${weight}${unit ?? ""}` : ""}`).join(", ");
+    })
+    .replace(crossThenWeight, "$1 at $2");
+}
+
 export function tokens(text) {
-  const s = text.toLowerCase().replaceAll("’", "'").replaceAll("×", " x ").replace(/(\d),(\d{3})\b/g, "$1$2");
-  const words = (s.match(/\d+(?:\.\d+)?|[a-z']+|[,.;!?]/g) ?? [])
-    .map((w) => ("!?;".includes(w) ? "." : w)).filter((w) => !noise.has(w));
-  return numbers(homophones(words));
+  const s = typed(text.toLowerCase().replaceAll("’", "'").replaceAll("×", " x ").replace(/(\d),(\d{3})\b/g, "$1$2"));
+  const words = (s.match(/\d+(?:\.\d+)?|[a-z']+|[,.;!?\n]/g) ?? [])
+    .map((w) => ("!?;\n".includes(w) ? "." : w)).filter((w) => !noise.has(w));
+  const out = numbers(homophones(long(words)));
+  // The log has no place for a distance, and "2 miles" is not 2 reps. "3 x 40 yards" is 3 sets.
+  const far = (i) => num(out[i] ?? "") !== null && distance.has(out[i + 1]);
+  return out.map((w, i) => (w === "x" && far(i + 1) ? "sets" : w)).filter((w, i) => !far(i) && !far(i - 1));
 }
 
 // Speech to text writes "to sets" and "for sets" when she says "two sets" and "four sets".
@@ -94,7 +123,8 @@ export function stem(w) {
   if (w === "crunches" || w === "benches" || w === "presses") return w.slice(0, -2);
   return w.length > 2 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w;
 }
-const wordsOf = (s) => s.toLowerCase().split(/[^\p{L}']+/u).filter(Boolean).map((w) => (w === "one" ? "1" : w === "two" ? "2" : stem(w))); // notes write "one arm" as "1 arm"
+const oneSide = (s) => s.replace(/\b(?:one|1)[ -](?=(?:arm|leg)\b)/g, "single "); // "one arm row" is not one of something
+const wordsOf = (s) => long(oneSide(s.toLowerCase()).split(/[^\p{L}']+/u).filter(Boolean)).map((w) => (w === "one" ? "1" : w === "two" ? "2" : stem(w))); // notes write "one arm" as "1 arm"
 
 // Each way to say an exercise, as one key. The longest match wins, so a lookup tries long keys first.
 const index = new Map();
@@ -106,24 +136,34 @@ for (const [name, said] of [...common, ...more.map(([name, , said]) => [name, sa
     longest = Math.max(longest, w.length);
   }
 }
-const art = new Map([...more.map(([name, picture]) => [name, picture]), ...Object.entries(commonArt)]);
+// "legpress" is "leg press".
+for (const [key, name] of [...index]) { const one = key.replaceAll(" ", ""); if (one !== key && one.length > 5 && !index.has(one)) index.set(one, name); }
+// The same words in another order: "leg curl seated" is "seated leg curl".
+const bagOf = (words) => [...words].sort().join(" ");
+const bags = new Map();
+for (const [key, name] of index) { const b = bagOf(key.split(" ")); if (!bags.has(b)) bags.set(b, name); }
+const art = new Map([...more.filter(([, picture]) => picture).map(([name, picture]) => [name, picture]), ...Object.entries(commonArt)]);
+/** Every exercise the app knows, the common ones first. */
+export const known = [...common, ...more].map(([name]) => name);
 export const allArt = [...art.values()];
 
+// Words that change how the exercise looks. A drawing without them would show something else.
+const looks = new Set(["machine", "cable", "smith", "barbell", "dumbbell", "kettlebell", "band", "banded", "trx", "ring", "landmine", "plate", "medicine", "ball", "seated", "standing", "kneeling", "lying", "incline", "decline", "assisted", "bodyweight", "bench", "floor", "wall", "box", "overhead", "side", "reverse", "supported"].map(stem));
 const artFound = new Map();
-/** The picture for an exercise. A name of her own gets the picture of the longest known name inside it, or none. */
+/** The picture for an exercise. A name of her own gets the picture of the closest known name inside it, or none:
+    "Seated wide grip row" shows the seated row, and never a row with a dumbbell. */
 export function artFor(name) {
   if (art.has(name)) return art.get(name);
   if (!artFound.has(name)) {
-    const w = wordsOf(name);
-    let hit = null;
-    for (let n = Math.min(longest, w.length); n > 0 && !hit; n--) {
-      // At one length the first name in the list wins, as in the app.
-      const keys = new Set();
-      for (let i = 0; i + n <= w.length; i++) keys.add(w.slice(i, i + n).join(" "));
-      if (keys.size === 1) hit = index.get([...keys][0]) ?? null;
-      else for (const [key, value] of index) if (keys.has(key)) { hit = value; break; }
+    const mine = new Set(wordsOf(name));
+    let hit = null, most = 0;
+    for (const [key, value] of index) {
+      const w = key.split(" ");
+      if (w.length <= most || value === name || !art.has(value) || !w.every((x) => mine.has(x))) continue;
+      if ([...mine].some((x) => looks.has(x) && !w.includes(x))) continue;
+      hit = value; most = w.length;
     }
-    artFound.set(name, hit ? art.get(hit) ?? null : null);
+    artFound.set(name, hit ? art.get(hit) : null);
   }
   return artFound.get(name);
 }
@@ -208,6 +248,8 @@ function read(t) {
         const m = num(t[i + 2]);
         if (m === null) { put("reps", whole); break; }
         if (n <= 10) put("count", whole); else put("weight", n);
+        const unit = t[i + 3] ?? "", sec = has(["second", "seconds", "sec", "secs"], unit); // "plank 3x30 sec"
+        if (sec || has(["minute", "minutes", "min", "mins"], unit)) { if (n > 10) f.weight = null; f.count = whole; put("minutes", sec ? m / 60 : m); i += 3; break; }
         put("reps", Math.trunc(m)); i += 2; break;
       }
       default:
@@ -224,6 +266,15 @@ function read(t) {
   flush();
   if (seen === 1 && loose !== null && out.length === 1) out[0].loose = loose;
   return out;
+}
+
+// "Push ups 20" is 20 reps: these have no weight, unless she says so.
+const bodyOnly = /\b(push|pull|chin|sit|v)[- ]up|\bcrunch|burpee|\bdip\b|jumping jack|mountain climber|leg raise|knee raise|toe touch|flutter kick|bird dog|dead bug|high knee|bodyweight/i, loaded = /weighted|machine|cable|barbell|dumbbell/i;
+function countReps(name, t) {
+  if (!bodyOnly.test(name) || loaded.test(name)) return t;
+  const f = read(t), at = t.findIndex((x) => num(x) !== null);
+  if (f.length !== 1 || f[0].loose === null || f[0].weight === null || f[0].count !== null || f[0].reps !== null) return t;
+  return [...t.slice(0, at + 1), "reps", ...t.slice(at + 1)];
 }
 
 function readSets(t, inherit = null, start = null) {
@@ -260,7 +311,11 @@ const vocabulary = new Set(`
   first third fourth fifth last one each all same weight that this them another also after before today finished
   we got up down went now again total rest rested resting between level seat speed incline number yeah well
   some using used start started starter starting beginning usual usually normal regular weights are these those both
-  in from not instead but only felt feel really good hard easy heavy light warm warmed cool cooled lifted`.split(/\s+/).filter(Boolean));
+  in from not instead but only felt feel really good hard easy heavy light warm warmed cool cooled lifted
+  crushed completed complete finish hit tried managed killed nailed smashed ended final extra quick slow big new old her our your
+  tonight today's yesterday morning afternoon evening update edit bump bumped increase increased plus`.split(/\s+/).filter(Boolean));
+// Words that belong to the name when they come after it.
+const after = new Set("wide narrow close neutral underhand overhand reverse grip stance paused pause tempo seated standing kneeling lying incline decline cable smith banded dumbbell barbell kettlebell behind neck single arm leg".split(" "));
 const deleting = (t) => t.some((w) => deletes.has(w));
 const lastIndex = (list, test, from = list.length - 1) => { for (let i = from; i >= 0; i--) if (test(list[i], i)) return i; return -1; };
 
@@ -460,47 +515,49 @@ function repair(input, mentions) {
 }
 
 // How far apart two names sound. Letters that sound alike cost half.
+/** The letters in the circle of an exercise that has no drawing: "Zercher carry" is ZC. */
+export function initials(name) {
+  const all = name.match(/[\p{L}\p{N}]+/gu) ?? [], main = all.filter((w) => !/^(the|a|an|and|of|on|to|with|for|my)$/i.test(w)), w = main.length ? main : all;
+  return w.slice(0, 2).map((x) => [...x][0].toUpperCase()).join("") || "?";
+}
+
 const alike = ["aeiouy", "bp", "dt", "gkcq", "fv", "szc", "mn", "lr"];
 function sound(a, b) {
-  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i), above = null;
   for (let i = 1; i <= a.length; i++) {
     const next = [i];
     for (let j = 1; j <= b.length; j++) {
       const x = a[i - 1], y = b[j - 1], swap = x === y ? 0 : alike.some((g) => g.includes(x) && g.includes(y)) ? 0.5 : 1;
-      next.push(Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + swap));
+      let cost = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + swap);
+      if (above && x !== y && x === b[j - 2] && a[i - 2] === y) cost = Math.min(cost, above[j - 2] + 1); // "crul"
+      next.push(cost);
     }
+    above = row;
     row = next;
   }
   return last(row) / Math.max(a.length, b.length);
 }
-/** The known exercise that sounds most like these words: "lay press" is leg press. The app always asks before it uses one.
-    `clear` is true if it is close and nothing else is as close. */
-function soundsLike(words, custom) {
-  const key = words.map(stem).join(" ");
-  if (key.length < 6 || words.length > 4) return null;
+/** The known exercise that sounds most like these words: "lay press" is leg press. The app asks before it uses one.
+    `clear` is true if it is close and nothing else is as close. `sure` is one wrong letter: then it does not ask. */
+function soundsLike(words, custom, most = 0.22) {
+  const keys = [...new Set([words.map(stem).join(" "), words.join(" ")])], tail = " machine";
+  if (keys[0].length < 6 || words.length > 4) return null;
   let best = 1, name = null, next = 1;
   for (const table of [custom, index]) for (const [k, n] of table) {
-    if (Math.abs(k.length - key.length) > 2 || k.length < 6) continue;
-    const d = sound(key, k);
+    if (k.length < 6) continue;
+    let d = 1;
+    for (const key of keys) {
+      if (Math.abs(k.length - key.length) > 2) continue;
+      // "Blue machine" and "bum machine" share only a word that says nothing.
+      const cut = k.endsWith(tail) && key.endsWith(tail) ? tail.length : 0;
+      d = Math.min(d, sound(key.slice(0, key.length - cut), k.slice(0, k.length - cut)));
+    }
     if (d < best) { if (n !== name) next = best; best = d; name = n; } else if (n !== name && d < next) next = d;
   }
-  return best <= 0.28 ? { name, clear: best <= 0.2 && next - best >= 0.05 } : null;
+  return best <= most ? { name, clear: best <= 0.2 && next - best >= 0.05, sure: best <= 0.13 && next - best >= 0.05 } : null;
 }
 
 const capital = (s) => s[0].toUpperCase() + s.slice(1), unnamed = "Unnamed exercise";
-
-/** True if she stopped in the middle: "leg press three sets of". Then the app waits longer. */
-export function unfinished(text) {
-  const raw = text.toLowerCase().match(/[a-z']+|\d+/g) ?? [];
-  if (/^(at|of|for|with|by|and|then|to|the|a|my|i|um|uh|no|wait|sorry|actually|was|like|did|on|oh|mean|plus)$/.test(last(raw) ?? "")) return true;
-  return raw.length > 0 && !read(tokens(text)).length && !starting(raw, raw.length - 2, takeBacks);
-}
-/** Speech to text gives a few guesses. The first one with an exercise and a number wins, else the first. */
-export function clearest(guesses, names = []) {
-  const own = names.map((n) => wordsOf(n).join(" "));
-  const score = (g) => { const w = tokens(g).map(stem); let hit = 0; for (let n = 1; n <= longest; n++) for (let i = 0; i + n <= w.length; i++) { const k = w.slice(i, i + n).join(" "); if (index.has(k) || own.includes(k)) hit = 1; } return hit; };
-  return guesses.find((g) => score(g) && read(tokens(g)).length >= read(tokens(guesses[0])).length) ?? guesses[0];
-}
 
 /** Applies one spoken or typed note to a day: adds sets, fixes numbers, renames or removes. Runs offline.
     `doubts` lists names it had to guess, as { heard, name }. `answers` maps heard words to the name she chose. */
@@ -510,7 +567,7 @@ export function interpret(text, old, starts = {}, customNames = [], answers = {}
   let customLongest = 0, focus = last(old.entries)?.id ?? null;
   const know = (names) => {
     for (const name of names) {
-      const words = name.toLowerCase().split(" ").filter(Boolean).map(stem), key = words.join(" ");
+      const words = long(oneSide(name.toLowerCase()).split(/[^\p{L}\p{N}']+/u).filter(Boolean)).map(stem), key = words.join(" ");
       if (key && !custom.has(key)) custom.set(key, name);
       customLongest = Math.max(customLongest, words.length);
     }
@@ -518,6 +575,13 @@ export function interpret(text, old, starts = {}, customNames = [], answers = {}
   know(customNames); know(Object.keys(starts));
   const doubts = [];
   const doubt = (m) => { if (m.guess && !doubts.some((d) => d.heard === m.heard)) doubts.push({ heard: m.heard, name: m.guess }); };
+
+  // Her own way to write a name: "TRX row" and not "Trx row".
+  const shout = !/\p{Ll}/u.test(text);
+  const own = (heard) => {
+    const at = shout ? null : text.replaceAll("’", "'").match(new RegExp(`(?<![a-z'])${heard.split(" ").join("[^a-z0-9.,;!?\\n]+")}(?![a-z'])`, "i"));
+    return capital(at ? at[0].replace(/\s+/g, " ") : heard);
+  };
 
   function mentions(t, allowUnknown) {
     const s = t.map(stem), out = [];
@@ -531,6 +595,22 @@ export function interpret(text, old, starts = {}, customNames = [], answers = {}
       if (hit) { if (!remark(t, i + n)) out.push({ from: i, to: i + n, name: hit, known: true }); i += n; } else i += 1;
     }
     if (!allowUnknown) return out;
+    // "Zercher squat": a word we do not know, right before a name we know, is a part of the name.
+    const free = (x) => (x === "incline" || !vocabulary.has(x)) && !breaks.has(x) && !cues.has(x) && /^[a-z]/.test(x);
+    out.forEach((m, k) => {
+      const floor = out[k - 1]?.to ?? 0, roof = out[k + 1]?.from ?? t.length;
+      let a = m.from, b = m.to;
+      while (a > floor && m.from - a < 4 && free(t[a - 1])) a--;
+      if (a === floor && k > 0) a = m.from; // this word belongs to the name before it
+      while (b < roof && b - m.to < 4 && after.has(t[b])) b++; // "seated row wide grip"
+      let more = b; // "Zumba gold 30": words we do not know, up to the number or the end
+      while (more < roof && more - m.to < 4 && (free(t[more]) || after.has(t[more]))) more++;
+      if (more === t.length || breaks.has(t[more]) || num(t[more]) !== null) b = more;
+      if (a === m.from && b === m.to) return;
+      const words = t.slice(a, b), heard = words.join(" ");
+      const near = (a < m.from && t[a].length > 4) || (b > m.to && t[b - 1].length > 3) ? soundsLike(words, custom, 0.12) : null;
+      Object.assign(m, { from: a, to: b, name: custom.get(words.map(stem).join(" ")) ?? bags.get(bagOf(words.map(stem))) ?? (near?.clear ? near.name : own(heard)) });
+    });
     // A clause with unfamiliar words before a number is an exercise we do not know yet.
     let start = 0;
     for (let end = 0; end <= t.length; end++) {
@@ -546,8 +626,10 @@ export function interpret(text, old, starts = {}, customNames = [], answers = {}
       if (a < 0) continue;
       const heard = t.slice(a, b + 1).join(" "), at = { from: a, to: b + 1 };
       if (Object.hasOwn(answers, heard)) { out.push({ ...at, name: answers[heard], known: true }); continue; }
+      const bag = bags.get(bagOf(t.slice(a, b + 1).map(stem)));
+      if (bag) { out.push({ ...at, name: bag, known: true }); continue; }
       const near = soundsLike(t.slice(a, b + 1), custom);
-      out.push({ ...at, name: near?.clear ? near.name : capital(heard), known: !!near?.clear, heard, guess: near?.name });
+      out.push({ ...at, name: near?.clear ? near.name : own(heard), known: !!near?.clear, heard, guess: near?.sure ? undefined : near?.name });
     }
     return out.sort((x, y) => x.from - y.from);
   }
@@ -578,7 +660,7 @@ export function interpret(text, old, starts = {}, customNames = [], answers = {}
   let group = []; // the sets from the last thing she said
 
   function append(t, i) {
-    const e = w.entries[i], sets = readSets(t, last(e.sets) ?? null);
+    const e = w.entries[i], sets = readSets(countReps(e.name, t), last(e.sets) ?? null);
     if (sets.length) group = sets;
     e.sets.push(...sets);
     if (sets.length && e.name !== "Unnamed exercise") e.needsReview = false;
@@ -675,12 +757,12 @@ export function interpret(text, old, starts = {}, customNames = [], answers = {}
         const o = oldValue(body), said = o ? [...body.slice(0, o.from), ",", ...body.slice(o.to)] : body; // "100, not 90"
         // "Same weight, chest press 3 sets of 10": the weight she just used.
         const shared = !p && body.some((x, i) => x === "same" && body[i + 1] === "weight") ? last(w.entries.find((e) => e.id === focus)?.sets ?? [])?.weight ?? null : null;
-        let sets = readSets(said, null, shared ?? now[m.name] ?? null);
+        let sets = readSets(countReps(m.name, said), null, shared ?? now[m.name] ?? null);
         if (shared !== null) for (const s of sets) if (s.fromStart) s.fromStart = false;
         // "And the outer thigh the same": the sets of the exercise before it.
         if (!sets.length && !p && has(body, "same")) sets = (w.entries.find((e) => e.id === focus)?.sets ?? []).map((s) => ({ ...s, id: newId() }));
         group = sets;
-        w.entries.push(newEntry(m.name, sets, !m.known || !sets.length));
+        w.entries.push(newEntry(m.name, sets, !sets.length));
         focus = last(w.entries).id;
       }
     }
@@ -755,9 +837,10 @@ export function putWorkout(log, w) {
 }
 
 /** Runs one note against today. No changes means nothing was understood. The old log is left as it was. */
-export function note(log, text, date = Date.now(), answers = {}) {
+/** `names` are names of her own that are not in the log yet. */
+export function note(log, text, date = Date.now(), answers = {}, names = []) {
   const before = workoutOn(log, date), had = new Set(before.entries.flatMap((e) => e.sets).map((s) => s.id));
-  const r = interpret(text, before, log.starts, knownNames(log), answers);
+  const r = interpret(text, before, log.starts, [...knownNames(log), ...names], answers);
   for (const e of r.workout.entries) for (const s of e.sets) if (!had.has(s.id)) s.logged = date;
   return { log: { ...putWorkout(log, r.workout), starts: r.starts }, changes: r.changes, doubts: r.doubts };
 }
@@ -766,8 +849,6 @@ const knownNames = (log) => [...new Set(log.workouts.flatMap((w) => w.entries).f
 /** What she says after "It's something else". A name with numbers is a whole new note: { whole: true }.
     A name alone is { name }, with `guess` if it only sounds like a known one. Null if there is no name. */
 export function otherName(log, text) {
-  // "One arm row" is a name here, not the number one.
-  text = text.replace(/\bone[ -](?=(arm|leg)\b)/gi, "single ");
   const names = knownNames(log), read = (t) => interpret(t, newWorkout(0), {}, names);
   const full = read(text), first = full.workout.entries[0];
   if (Object.keys(full.starts).length || (first?.sets.length && first.name !== unnamed)) return { whole: true };
@@ -775,6 +856,40 @@ export function otherName(log, text) {
   const r = read(`${text.replace(/[\s.,!?]+$/, "")} 10 reps`), name = r.workout.entries[0]?.name;
   if (!name || name === unnamed) return null;
   return r.doubts.length ? { name: capital(r.doubts[0].heard), guess: r.doubts[0].name } : { name };
+}
+
+/** Adds an exercise with no sets yet. */
+export function addName(log, name, date = Date.now()) {
+  const before = workoutOn(log, date), after = { ...before, entries: [...before.entries, newEntry(name, [], false)] };
+  return { log: putWorkout(log, after), changes: diff(before, after) };
+}
+
+/** The part of the text she types now: from the last comma, full stop, line, "and" or "then". A comma between numbers does not count. */
+export function clause(text) {
+  let at = 0;
+  for (const m of text.matchAll(/[\n;]|[.,](?!\s*\d)|\b(?:and|then)\b/gi)) at = m.index + m[0].length;
+  while (text[at] === " ") at++;
+  return at;
+}
+// The lists, split into words once: suggestions look at all of them for each letter she types.
+const knownWords = new Map(known.map((name) => [name, wordsOf(name)])), saidAs = [...index].map(([key, name]) => [key.split(" "), name]);
+/** Names that fit what she types, best first. Nothing typed gives the ones she did last. Null after a number: then the name is done. */
+export function suggest(log, text, most = 6) {
+  const now = text.slice(clause(text));
+  if (/\d/.test(now)) return null;
+  const mine = [...new Set(log.workouts.flatMap((w) => w.entries.map((e) => e.name)))], all = [...new Set([...mine, ...known])];
+  const q = wordsOf(now).filter((w) => !vocabulary.has(w));
+  if (!q.length) return (mine.length ? mine : ["Leg press", "Chest press", "Lat pulldown", "Seated row", "Leg curl", "Treadmill"]).slice(0, most);
+  const best = new Map(), put = (name, score) => { if (score < (best.get(name) ?? 1e9)) best.set(name, score); };
+  const fit = (w, name, extra) => {
+    if (!q.every((x) => w.some((y) => y.startsWith(x)))) return;
+    put(name, extra + (w[0].startsWith(q[0]) ? 0 : 20) + Math.min(w.length - q.length, 9));
+  };
+  for (const name of all) fit(knownWords.get(name) ?? wordsOf(name), name, mine.includes(name) ? 0 : 1);
+  for (const [w, name] of saidAs) fit(w, name, mine.includes(name) ? 10 : 11);
+  if (!best.size) { const near = soundsLike(now.toLowerCase().match(/[a-z']+/g) ?? [], new Map()); if (near) put(near.name, 0); }
+  const order = new Map(all.map((n, i) => [n, i]));
+  return [...best].sort((a, b) => a[1] - b[1] || order.get(a[0]) - order.get(b[0])).slice(0, most).map(([n]) => n);
 }
 
 const isNumber = (v) => typeof v === "number" && Number.isFinite(v);
@@ -859,6 +974,7 @@ export const lines = {
     "“Mental toughness is a lifestyle.” David Goggins",
     "“Get out there and get after it.” David Goggins",
     "“Denial is the ultimate comfort zone.” David Goggins",
+    "“You can never do too many back exercises.” AM Goggins",
   ],
   tails: [
     "Even if it was back.",
@@ -873,7 +989,7 @@ const looksBack = /\b(rows?|pull ?downs?|pull ups?|chin ups?|deadlifts?|lats?|ba
 const seemsBack = (name) => back.has(name) || (!legs.has(name) && looksBack.test(name));
 const ten = (s) => s.reps === 10;
 
-/** A page that has each quote, in the same order as `lines.quotes`. Each one was read on 2026-12-26. */
+/** A page that has each quote, in the same order as `lines.quotes`. Each one was read on 2026-12-26. A quote with no page has null. */
 export const quoteLinks = [
   "https://www.hubermanlab.com/episode/david-goggins-how-to-build-immense-inner-strength",
   "https://www.hubermanlab.com/episode/david-goggins-how-to-build-immense-inner-strength",
@@ -881,6 +997,7 @@ export const quoteLinks = [
   "https://www.yahoo.com/lifestyle/55-inspirational-david-goggins-quotes-133000852.html#:~:text=Mental%20toughness%20is%20a%20lifestyle",
   "https://www.yahoo.com/lifestyle/55-inspirational-david-goggins-quotes-133000852.html#:~:text=Greatness%20pulls%20mediocrity",
   "https://davidgoggins.com/wp-content/uploads/2022/05/CantHurtMe-Intro.pdf",
+  null,
 ];
 /** The quote for one opening of the app. They take turns. */
 export function quote(turn) {
@@ -941,29 +1058,3 @@ export function savedLines(old, now, date = Date.now()) {
 }
 
 // ---------------------------------------------------------------- Sound to a level
-
-/** Turns loudness into a smooth level from 0 to 1, and remembers 1.5 seconds so the wave can send her voice outward. */
-export class VoiceMeter {
-  static step = 0.02;
-  constructor() { this.reset(); }
-  reset() { this.levels = []; this.value = 0; this.floor = -50; this.peak = -30; }
-  /** One 20 ms piece, in decibels. The quiet and loud ends follow the room, so a noisy gym does not hold the wave open. */
-  add(db, now) {
-    this.floor = Math.max(db < this.floor ? this.floor + (db - this.floor) * 0.3 : Math.min(this.floor + 0.06, -20), -65);
-    this.peak = db > this.peak ? this.peak + (db - this.peak) * 0.5 : Math.max(this.peak - 0.04, -40);
-    const loud = Math.min(1, Math.max(0, (db - this.floor - 6) / Math.max(this.peak - this.floor - 6, 14)));
-    this.value += (loud - this.value) * (loud > this.value ? 0.55 : 0.1); // up fast, down slowly
-    const before = last(this.levels)?.time ?? 0;
-    this.levels.push({ time: before > now + 0.3 ? now : Math.max(now, before + VoiceMeter.step), value: this.value });
-    if (this.levels.length > 160) this.levels.splice(0, this.levels.length - 120);
-  }
-  level(time) {
-    const l = this.levels, end = last(l);
-    if (!end || time <= l[0].time) return 0;
-    if (time >= end.time) return end.value * Math.max(0, 1 - (time - end.time) / 0.4); // no sound for a moment: settle to rest
-    let hi = l.length - 1;
-    while (hi > 0 && l[hi - 1].time > time) hi--;
-    const a = l[Math.max(hi - 1, 0)], b = l[hi];
-    return b.time > a.time ? a.value + ((b.value - a.value) * (time - a.time)) / (b.time - a.time) : b.value;
-  }
-}

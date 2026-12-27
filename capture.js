@@ -1,55 +1,22 @@
-// Say it, see it, done.
-import { artFor, fullDayAndTime, note, otherName, savedLine } from "./core.js";
-import { ease, h, openPage, still } from "./dom.js";
-import { forget, picture } from "./art.js";
-import { Listener, canListen, problems } from "./voice.js";
-import { startWave } from "./wave.js";
+// Type it, see it, done.
+import { addName, clause, fullDayAndTime, note, otherName, savedLine, suggest } from "./core.js";
+import { h, openPage } from "./dom.js";
+import { badge, forget } from "./art.js";
 import { current, save } from "./store.js";
-
-let silent = 0; // notes in a row without one word
 
 /** A step that is leaving takes no more taps, so a double tap saves once. */
 const once = (press) => (e) => { if (!e.currentTarget.closest(".old")) press(e); };
 const main = (text, press) => h("button", { class: "main", type: "button", onclick: once(press) }, text);
 const quiet = (text, press) => h("button", { class: "quiet-button", type: "button", onclick: once(press) }, text);
 const title = (text) => h("h1", { class: "page-title", tabindex: "-1" }, text);
-
-/** Words that slide to make room, so a new word never makes the old ones jump. */
-function transcript(again) {
-  let box = h("p", { class: "words" });
-  const frame = h("div", { class: "words-frame" },
-    h("p", { class: "words hint" }, again ? "Say just the exercise." : "Say what you did.", h("br"), again ? "I kept the numbers." : "“Leg press, three sets of twelve.”"), box);
-  return { frame, clear() {
-    const old = box, gone = () => old.remove();
-    frame.classList.remove("has-words");
-    old.after((box = h("p", { class: "words" })));
-    old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: ease.leave, fill: "forwards" }).finished.then(gone, gone);
-  }, show(text) {
-    frame.classList.add("has-words");
-    const next = text.split(" "), old = [...box.children], was = old.map((s) => s.getBoundingClientRect());
-    let same = 0;
-    while (same < next.length && same < old.length && old[same].textContent === next[same]) same++;
-    old.slice(same).forEach((s) => s.remove());
-    const fresh = next.slice(same).map((w) => h("span", null, w));
-    for (const s of fresh) box.append(box.childNodes.length ? " " : "", s);
-    if (still.matches) return;
-    const curve = ease.arrive;
-    old.slice(0, same).forEach((s, i) => {
-      s.getAnimations().forEach((a) => a.cancel());
-      const now = s.getBoundingClientRect(), x = was[i].left - now.left, y = was[i].top - now.top;
-      if (x || y) s.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], { duration: 400, easing: curve });
-    });
-    // A word that only changed keeps its place on screen; a new one fades in.
-    fresh.forEach((s, i) => { if (same + i >= old.length) s.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 400, easing: curve }); });
-  } };
-}
+const capital = (s) => s[0].toUpperCase() + s.slice(1);
+/** Words before the name that stay when she picks a name: "delete the leg p". */
+const lead = /^(?:(?:delete|remove|change|update|edit|another|did|i|the)\s+)*/i;
 
 export function openCapture({ changed, trouble }) {
   const dialog = h("dialog", { class: "page capture" });
-  let stop = () => {}, listener = null;
-  const away = () => { if (document.hidden && listener) close(); };
-  document.addEventListener("visibilitychange", away);
-  const close = openPage(dialog, () => { document.removeEventListener("visibilitychange", away); stop(); });
+  let stop = () => {};
+  const close = openPage(dialog, () => stop());
 
   function show(name, focus, ...kids) {
     stop();
@@ -65,81 +32,86 @@ export function openCapture({ changed, trouble }) {
     return step;
   }
 
-  /** `again` is set after "It's something else": the first note, its answers, and the names she said no to. */
-  function listen(again) {
-    if (!canListen()) return type("", problems.none, again);
-    const words = transcript(again), canvas = h("canvas", { class: "wave", "aria-hidden": "true" });
-    const done = main("Done", () => listener?.finish());
-    const clear = quiet("Clear", () => {
-      mine.clear();
-      words.clear();
-      done.disabled = clear.disabled = true;
-      dialog.querySelector(".step:not(.old) h1").focus({ preventScroll: true });
-    });
-    done.disabled = clear.disabled = true;
-    const mine = (listener = new Listener({
-      names: [...new Set(current().workouts.flatMap((w) => w.entries.map((e) => e.name)))],
-      words: (t) => { silent = 0; words.show(t); done.disabled = clear.disabled = false; },
-      end: (t) => {
-        listener = null;
-        if (!t && ++silent > 1) return type("", problems.silent, again); // trying a third time will not help: the keyboard always hears her
-        use(t, again);
-      },
-      fail: (why) => { listener = null; type("", problems[why], again); },
-    }));
-    show("listening", null, title("I’m listening"), canvas, words.frame,
-      h("div", { class: "buttons" }, done, h("div", { class: "pair three" },
-        clear, quiet("Type it", () => { const t = mine.text; mine.cancel(); listener = null; type(t, "", again); }), quiet("Cancel", close))));
-    const end = startWave(canvas, (t) => mine.level(t));
-    stop = () => { end(); mine.cancel(); listener = null; };
-  }
+  function type(text = "") {
+    const field = h("textarea", { class: "field", rows: "1", placeholder: "Leg press, 3 sets of 12", "aria-label": "What you did", enterkeyhint: "done", autocapitalize: "sentences", autocomplete: "off", autocorrect: "off", spellcheck: "false" });
+    const ok = h("button", { class: "bar-button strong", type: "button", onclick: once(() => submit(field.value)) }, "Save");
+    const tell = h("p", { class: "tell", role: "status" }), list = h("ul", { class: "picks" });
+    let rows = new Map(), picked = null, mine = []; // names of her own that she picked in this note
 
-  function type(text = "", problem = "", again) {
-    const field = h("textarea", { class: "field", rows: "1", placeholder: again ? "Leg press" : "Leg press, 3 sets of 12", "aria-label": again ? "The exercise" : "What you did", enterkeyhint: "done", autocapitalize: "sentences" });
-    const ok = main("Save", () => use(field.value, again));
-    const grow = () => { ok.disabled = !field.value.trim(); field.style.height = "auto"; field.style.height = `${field.scrollHeight}px`; };
+    /** One line of the list: the drawing or the letters, the name, and a few words. With `press` it is a button. */
+    function row(name, words, press) {
+      const inside = [badge(name, 48, 1), h("span", { class: "pick-words" }, h("span", { class: "pick-name" }, name), words && h("span", { class: "pick-detail" }, words))];
+      // The keyboard stays open: the button never takes the focus from the field.
+      return h("li", null, press ? h("button", { class: "pick", type: "button", onpointerdown: (e) => { if (e.pointerType === "mouse") e.preventDefault(); }, onclick: once(press) }, inside) : h("div", { class: "pick" }, inside));
+    }
+    /** Shows these lines. A line that was there stays, so nothing flashes. Each is [name, words, press]. */
+    function put(message, items) {
+      if (tell.textContent !== message) tell.textContent = message;
+      const next = new Map();
+      items.forEach(([name, words, press], i) => { const key = `${press ? name : i + name} ${words} ${Boolean(press)}`; next.set(key, rows.get(key) ?? row(name, words, press)); });
+      for (const [key, li] of rows) if (!next.has(key)) forget(li);
+      rows = next;
+      list.replaceChildren(...next.values());
+    }
+    function pick(name) {
+      const from = clause(field.value), before = field.value.slice(0, from), words = field.value.slice(from).match(lead)[0];
+      field.value = picked = `${before}${words}${name} `;
+      field.focus({ preventScroll: true });
+      field.setSelectionRange(field.value.length, field.value.length);
+      look();
+    }
+    function look() {
+      const value = field.value, now = value.slice(clause(value)).replace(lead, "").trim();
+      ok.disabled = !value.trim();
+      field.style.height = "auto";
+      field.style.height = `${field.scrollHeight}px`;
+      if (value === picked) return put("Now the sets. 3x12 90 is 3 sets of 12 at 90 lb.", [[now, ""]]);
+      const names = suggest(current(), now);
+      if (names) {
+        const own = now.length > 2 && !names.some((n) => n.toLowerCase() === now.toLowerCase()) ? capital(now) : null;
+        return put(now ? "" : "Pick an exercise, or type your own.", [...names.map((n) => [n, "", () => pick(n)]), ...(own ? [[own, "New exercise", () => { mine.push(own); pick(own); }]] : [])]);
+      }
+      const { changes } = note(current(), value, Date.now(), {}, mine);
+      put(changes.length ? "" : "Type the exercise and the numbers.", changes.map((c) => [c.name, short(c)]));
+    }
+    function submit(said) {
+      if (!said.trim() || use(said.trim(), {}, mine)) return;
+      const name = otherName(current(), said)?.name;
+      picked = null;
+      if (name) put("There are no numbers yet.", [[name, "Add it with no numbers", () => { const old = current(); keep(said.trim(), old, addName(old, name)); }]]);
+      else put("Nothing saved. Type the exercise and the numbers.", []);
+      field.focus({ preventScroll: true });
+    }
+
     field.value = text;
-    field.addEventListener("input", grow);
-    field.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); if (field.value.trim()) use(field.value, again); } });
-    show("typing", field, title("Type it"), problem && h("p", { class: "problem", role: "status" }, problem), field,
-      h("div", { class: "space" }), h("div", { class: "buttons" }, ok, quiet("Cancel", close)));
-    grow();
+    field.addEventListener("input", look);
+    field.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(field.value); } });
+    const step = show("typing", field, h("header", { class: "bar" }, h("button", { class: "bar-button", type: "button", onclick: close }, "Cancel"), h("h1", { tabindex: "-1" }, "Log a set"), ok), field, tell, list);
+    stop = () => forget(step);
+    look();
     field.setSelectionRange(text.length, text.length);
   }
 
-  function use(text, again) {
-    if (!again) return submit(text);
-    const other = otherName(current(), text);
-    if (!other) return missed(text.trim(), again);
-    if (other.whole) return submit(text);
-    // She said no to this guess before, so her own words are the name.
-    if (other.guess && !again.no.includes(other.guess)) return ask({ ...again, name: other.guess });
-    submit(again.said, { ...again.answers, [again.heard]: other.name });
+  /** Saves a note, or asks about a name first. False if there is nothing to save. */
+  function use(said, answers = {}, names = []) {
+    const old = current(), next = note(old, said, Date.now(), answers, names);
+    if (next.doubts.length) { ask(said, answers, names, next.doubts[0]); return true; }
+    if (!next.changes.length) return false;
+    keep(said, old, next);
+    return true;
   }
-
-  function submit(text, answers = {}) {
-    const said = text.trim(), old = current(), { log, changes, doubts } = note(old, said, Date.now(), answers);
-    if (doubts.length) return ask({ said, answers, no: [], ...doubts[0] });
-    if (!said || !changes.length) return missed(said);
+  function keep(said, old, { log, changes }) {
     if (!save(log)) { trouble(); return type(said); }
     changed();
     saved(said, old, log, changes);
   }
 
-  function ask({ said, answers, no, heard, name }) {
-    const art = artFor(name), size = Math.round(Math.min(280, innerWidth * 0.66, innerHeight * 0.36));
+  function ask(said, answers, names, { heard, name }) {
+    const size = Math.round(Math.min(280, innerWidth * 0.66, innerHeight * 0.36)), answer = (n) => { if (!use(said, { ...answers, [heard]: n }, names)) type(said); };
     const step = show("unsure", null, title("Did you mean"),
-      h("div", { class: "guess" }, art && picture(art, size), h("h2", { class: "name" }, name)),
-      h("div", { class: "buttons" }, main("Confirm", () => submit(said, { ...answers, [heard]: name })),
-        quiet("It’s something else", () => listen({ said, answers, heard, no: [...no, name] }))));
+      h("div", { class: "guess" }, badge(name, size), h("h2", { class: "name" }, name)),
+      h("div", { class: "buttons" }, main("Confirm", () => answer(name)), quiet(`Keep “${capital(heard)}”`, () => answer(capital(heard)))));
     stop = () => forget(step);
-  }
-
-  function missed(said, again) {
-    show("missed", null, title("Nothing saved"),
-      h("p", { class: "heard" }, again ? (said ? `I heard “${said}”. Say just the exercise.` : "Say just the exercise. I kept the numbers.") : said ? `I heard “${said}”. Say the exercise and the numbers.` : "The strong, silent type. Say the exercise and the numbers."),
-      h("div", { class: "space" }),
-      h("div", { class: "buttons" }, main("Try again", () => listen(again)), h("div", { class: "pair" }, quiet("Type it", () => type(said, "", again)), quiet("Cancel", close))));
   }
 
   function saved(said, old, log, changes) {
@@ -150,15 +122,16 @@ export function openCapture({ changed, trouble }) {
     stop = () => forget(step);
   }
 
-  listen();
+  type();
 }
 
 const kinds = { added: "Added", updated: "Changed", removed: "Removed", start: "Starting weight" };
+const lb = (v) => (typeof v === "number" ? `${v} lb` : v), none = (v) => v === null || v === undefined;
+/** A change in a few words, for the preview. */
+const short = (c) => (c.kind === "added" ? c.detail : c.kind === "removed" || none(c.after) ? "Removed" : c.kind === "start" ? `Starting weight ${lb(c.after)}` : lb(c.after));
 function changeCard(c) {
-  const art = c.kind === "removed" ? null : artFor(c.name), lb = (v) => (typeof v === "number" ? `${v} lb` : v);
   const detail = c.kind === "added" ? h("p", { class: "detail" }, c.detail) : c.kind === "removed" ? null
-    : h("p", { class: "detail" }, c.before !== null && c.before !== undefined && h("del", null, lb(c.before)),
-      h("ins", null, c.after === null || c.after === undefined ? "Removed" : lb(c.after)));
+    : h("p", { class: "detail" }, !none(c.before) && h("del", null, lb(c.before)), h("ins", null, none(c.after) ? "Removed" : lb(c.after)));
   return h("li", { class: "card change" }, h("p", { class: "kind" }, kinds[c.kind]), h("h2", { class: "name" }, c.name),
-    art && h("span", { class: "line" }), (detail || art) && h("div", { class: "detail-row" }, detail ?? h("span"), art && picture(art, 84)));
+    detail && h("span", { class: "line" }), detail && h("div", { class: "detail-row" }, detail, badge(c.name, 84)));
 }

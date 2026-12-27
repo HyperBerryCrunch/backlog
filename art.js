@@ -1,4 +1,5 @@
 // The moving pictures. One clock for all of them, and no work while they rest or are out of sight.
+import { artFor, initials } from "./core.js";
 import { still } from "./dom.js";
 
 const speed = 1.3, hold = 1.19 / speed, pass = 0.03 / speed, move = 0.5 / speed;
@@ -204,6 +205,18 @@ export function picture(name, size, pose = null, weight = null) {
   if (all.size === 1) readInk();
   if (item.moves) { canvas.classList.add("in", "now"); paint(item, pose ?? nowAt().at); }
   if (pose === null) watch.observe(box); else { seen.add(item); fetchFor(item); }
+  return box;
+}
+/** The drawing of an exercise, or a circle with its first letters if no drawing fits. Both take the same room. */
+export function badge(name, size, pose = null) {
+  const art = artFor(name);
+  if (art) return picture(art, size, pose, pose === null ? null : stroke);
+  const box = document.createElement("span"), circle = document.createElement("span");
+  box.className = "letters";
+  box.style.setProperty("--size", `${size}px`);
+  box.setAttribute("aria-hidden", "true");
+  circle.textContent = initials(name);
+  box.append(circle);
   return box;
 }
 /** Call for a part of the page that goes away. */

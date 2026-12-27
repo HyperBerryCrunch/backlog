@@ -1,7 +1,7 @@
 // The sheet: today first, then every earlier day.
-import { artFor, emptyLine, fullDay, quote, sameDay, setLabel, trim, workoutOn } from "./core.js";
+import { emptyLine, fullDay, quote, sameDay, setLabel, trim, workoutOn } from "./core.js";
 import { h, openPage } from "./dom.js";
-import { forget, picture, slideshow } from "./art.js";
+import { badge, forget, slideshow } from "./art.js";
 import { openCapture } from "./capture.js";
 import { openEdit } from "./edit.js";
 import { showQuote, start } from "./quote.js";
@@ -12,7 +12,7 @@ const more = document.querySelector("#more"), step = 14;
 let days = step, cards = new Map(), stopShow = null;
 
 function dayCard(workout, entry, start) {
-  const art = artFor(entry.name), one = entry.sets.length === 1 && entry.sets[0].minutes !== null;
+  const one = entry.sets.length === 1 && entry.sets[0].minutes !== null;
   const row = (label, value, kind) => h("span", { class: `row ${kind}` }, h("span", null, label), value && h("span", { class: "value" }, value));
   const rows = [
     entry.needsReview && h("span", { class: "row check" }, "Check this one"),
@@ -20,7 +20,7 @@ function dayCard(workout, entry, start) {
     ...entry.sets.map((s, i) => row(one ? "Time" : `Set ${i + 1}`, setLabel(s), "set")),
   ].filter(Boolean);
   return h("button", { id: `e-${entry.id}`, class: "card day", type: "button", onclick: () => openEdit(workout.id, entry.id, tell) },
-    h("span", { class: "head" }, h("span", { class: "title" }, h("span", { class: "name" }, entry.name), h("span", { class: "edit-pill" }, "Edit")), art && picture(art, 74)),
+    h("span", { class: "head" }, h("span", { class: "title" }, h("span", { class: "name" }, entry.name), h("span", { class: "edit-pill" }, "Edit")), badge(entry.name, 74)),
     rows.length > 0 && h("span", { class: "line" }), rows.length > 0 && h("span", { class: "rows" }, rows));
 }
 
@@ -36,7 +36,7 @@ function draw() {
   const past = log.workouts.filter((w) => !sameDay(w.date, now));
   const newDate = fullDay(now);
   if (date.textContent !== newDate) date.textContent = newDate;
-  const todayList = first.entries.length ? list(first, true) : h("p", { class: "empty" }, "Tap the button and tell me what you did. " + emptyLine(now));
+  const todayList = first.entries.length ? list(first, true) : h("p", { class: "empty" }, "Tap the button and type what you did. " + emptyLine(now));
   const pastList = past.slice(0, days).map((w) => h("section", { class: "earlier" }, h("h2", null, fullDay(w.date)), list(w, false)));
   for (const [key, card] of cards) if (used.get(key) !== card) forget(card);
   cards = used;

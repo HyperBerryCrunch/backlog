@@ -6,6 +6,8 @@ import { Listener, canListen, problems } from "./voice.js";
 import { startWave } from "./wave.js";
 import { current, save } from "./store.js";
 
+let silent = 0; // notes in a row without one word
+
 /** A step that is leaving takes no more taps, so a double tap saves once. */
 const once = (press) => (e) => { if (!e.currentTarget.closest(".old")) press(e); };
 const main = (text, press) => h("button", { class: "main", type: "button", onclick: once(press) }, text);
@@ -77,8 +79,12 @@ export function openCapture({ changed, trouble }) {
     done.disabled = clear.disabled = true;
     const mine = (listener = new Listener({
       names: [...new Set(current().workouts.flatMap((w) => w.entries.map((e) => e.name)))],
-      words: (t) => { words.show(t); done.disabled = clear.disabled = false; },
-      end: (t) => { listener = null; use(t, again); },
+      words: (t) => { silent = 0; words.show(t); done.disabled = clear.disabled = false; },
+      end: (t) => {
+        listener = null;
+        if (!t && ++silent > 1) return type("", problems.silent, again); // trying a third time will not help: the keyboard always hears her
+        use(t, again);
+      },
       fail: (why) => { listener = null; type("", problems[why], again); },
     }));
     show("listening", null, title("I’m listening"), canvas, words.frame,

@@ -2,25 +2,20 @@
 import { VoiceMeter, clearest, unfinished } from "./core.js";
 
 const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
-const keyboard = "Tap the microphone on the keyboard to talk, or type.";
-export const problems = {
-  denied: `To talk here, allow the microphone for this page. ${keyboard}`,
-  none: `Voice is not available right now. ${keyboard}`,
-  failed: `Voice did not work this time. ${keyboard}`,
-};
-const longWait = 8000, shortWait = 2500, thinkWait = 5000; // she gets more time when the note stops in the middle, as in "leg press, um"
 const android = /Android/.test(navigator.userAgent);
 const apple = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-const waveKey = "backlog.wave.2"; // a new name, so a phone that gave up on the wave before the AirPods fix tries it again
-/** "play-and-record" lets an iPhone use a Bluetooth microphone. "auto" gives the sound back to her music. */
-const sound = (type) => { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch {} };
-/** AirPods or another headset. She can give them any name, so this is every microphone that is not the phone's own. */
-async function headset(using) {
-  if (!apple) return {};
-  const all = await navigator.mediaDevices.enumerateDevices();
-  const pods = all.find((d) => d.kind === "audioinput" && d.deviceId && d.label && !/iphone|ipad|built-in|default/i.test(d.label));
-  return { pods, gone: !!using && all.some((d) => d.deviceId) && !all.some((d) => d.deviceId === using) };
-}
+const keyboard = "Tap the box, then the microphone on the keyboard. Or type.";
+export const problems = {
+  denied: !apple ? `To talk here, allow the microphone for this page. ${keyboard}`
+    : navigator.standalone ? `The microphone is blocked. ${keyboard}`
+    : `The microphone is blocked. Tap the button beside the web address, then Website Settings, Microphone, Allow. Or: ${keyboard}`,
+  none: `Voice is not available right now. ${keyboard}`,
+  failed: `Voice did not work this time. ${keyboard}`,
+  silent: `I still can’t hear you. ${keyboard}`,
+};
+const longWait = 8000, shortWait = 2500, thinkWait = 5000; // she gets more time when the note stops in the middle, as in "leg press, um"
+const askWait = 45000; // the first time, the phone asks for the microphone, and she needs time to answer
+const waveKey = "backlog.wave.2", heardKey = "backlog.heard";
 const memory = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 let off = !Recognition; // voice does not work in this browser, so the next tap goes straight to the keyboard
 
@@ -31,15 +26,13 @@ export class Listener {
   constructor({ words, end, fail, names = [] }) {
     Object.assign(this, { onwords: words, onend: end, onfail: fail, names, text: "", kept: "", over: false, tries: 0, meter: new VoiceMeter(), pulse: 0 });
     this.began = performance.now();
-    this.useMic = memory.get(waveKey) !== "words";
-    sound("play-and-record");
-    this.plugged = () => this.#follow().catch(() => {});
-    navigator.mediaDevices?.addEventListener?.("devicechange", this.plugged);
+    // An iPhone gives the microphone to one listener only. The words need it, so there the wave moves with the words.
+    this.useMic = !apple && memory.get(waveKey) !== "words";
     if (this.useMic) {
       try { this.audio = new (window.AudioContext ?? window.webkitAudioContext)(); this.audio.resume?.().catch(() => {}); } catch { this.useMic = false; }
     }
     this.#listen();
-    this.#quietAfter(longWait);
+    this.#quietAfter(memory.get(heardKey) ? longWait : askWait);
     this.beats = setInterval(() => this.#measure(), 20);
   }
 
@@ -50,7 +43,11 @@ export class Listener {
     r.maxAlternatives = 4;
     r.continuous = !android; // Android repeats words when this is on
     const began = performance.now();
-    r.onstart = () => { if (this.rec === r) this.#openMic(); };
+    r.onstart = () => {
+      if (this.over || this.rec !== r) return;
+      if (!this.text) this.#quietAfter(longWait);
+      this.#openMic();
+    };
     r.onresult = (e) => {
       if (this.over || this.rec !== r) return;
       let heard = "";
@@ -62,6 +59,7 @@ export class Listener {
       const text = `${this.kept} ${heard}`.trim();
       if (!text || text === this.text) return;
       this.text = text;
+      if (!this.works) memory.set(heardKey, "yes");
       this.works = true;
       this.pulse = performance.now() + 260;
       this.#quietAfter(unfinished(text) ? thinkWait : shortWait);
@@ -100,8 +98,7 @@ export class Listener {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (this.over || !this.useMic) return stream.getTracks().forEach((t) => t.stop());
       this.#wave(stream);
-    } catch { this.useMic = false; return; }
-    await this.#follow().catch(() => {}); // the phone's own microphone still works
+    } catch { this.useMic = false; }
   }
   #wave(stream) {
     this.source?.disconnect();
@@ -113,22 +110,6 @@ export class Listener {
     this.source = this.audio.createMediaStreamSource(stream);
     this.source.connect(this.analyser);
     this.audio.resume?.().catch(() => {});
-  }
-  /** Moves to the AirPods when they are on, and back to the phone when they are not. The words follow the microphone. */
-  async #follow() {
-    if (this.over || !this.stream || this.moving) return;
-    this.moving = true;
-    try {
-      const track = this.stream.getAudioTracks()[0], using = track.getSettings().deviceId, { pods, gone } = await headset(using);
-      if (this.over || !this.stream) return;
-      const lost = gone || track.readyState === "ended";
-      if (pods ? pods.deviceId === using && !lost : !lost) return;
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: pods ? { deviceId: { exact: pods.deviceId } } : true });
-      if (this.over || !this.useMic) return stream.getTracks().forEach((t) => t.stop());
-      this.#wave(stream);
-      this.kept = this.text;
-      this.#restart();
-    } finally { this.moving = false; }
   }
   #closeMic() {
     this.stream?.getTracks().forEach((t) => t.stop());
@@ -185,10 +166,8 @@ export class Listener {
     this.over = true;
     clearTimeout(this.timer);
     clearInterval(this.beats);
-    navigator.mediaDevices?.removeEventListener?.("devicechange", this.plugged);
     this.#closeMic();
     try { this.rec?.abort(); } catch {}
-    sound("auto");
     return true;
   }
   #fail(why) { if (this.#close()) this.onfail(why); }

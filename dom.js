@@ -15,7 +15,7 @@ export function h(tag, props, ...kids) {
 export const still = matchMedia("(prefers-reduced-motion: reduce)");
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-export const ease = { get arrive() { return token("--ease-out-quint"); } };
+export const ease = { get arrive() { return token("--ease-out-quint"); }, get leave() { return token("--ease-in-quad"); } };
 
 /** Opens a full screen page over the sheet. Returns a function that closes it. */
 export function openPage(dialog, done, from) {

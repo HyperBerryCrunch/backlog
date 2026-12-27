@@ -10,6 +10,17 @@ export const problems = {
 };
 const longWait = 8000, shortWait = 2500, thinkWait = 5000; // she gets more time when the note stops in the middle, as in "leg press, um"
 const android = /Android/.test(navigator.userAgent);
+const apple = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const waveKey = "backlog.wave.2"; // a new name, so a phone that gave up on the wave before the AirPods fix tries it again
+/** "play-and-record" lets an iPhone use a Bluetooth microphone. "auto" gives the sound back to her music. */
+const sound = (type) => { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch {} };
+/** AirPods or another headset. She can give them any name, so this is every microphone that is not the phone's own. */
+async function headset(using) {
+  if (!apple) return {};
+  const all = await navigator.mediaDevices.enumerateDevices();
+  const pods = all.find((d) => d.kind === "audioinput" && d.deviceId && d.label && !/iphone|ipad|built-in|default/i.test(d.label));
+  return { pods, gone: !!using && all.some((d) => d.deviceId) && !all.some((d) => d.deviceId === using) };
+}
 const memory = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 let off = !Recognition; // voice does not work in this browser, so the next tap goes straight to the keyboard
 
@@ -20,7 +31,10 @@ export class Listener {
   constructor({ words, end, fail, names = [] }) {
     Object.assign(this, { onwords: words, onend: end, onfail: fail, names, text: "", kept: "", over: false, tries: 0, meter: new VoiceMeter(), pulse: 0 });
     this.began = performance.now();
-    this.useMic = memory.get("backlog.wave") !== "words";
+    this.useMic = memory.get(waveKey) !== "words";
+    sound("play-and-record");
+    this.plugged = () => this.#follow().catch(() => {});
+    navigator.mediaDevices?.addEventListener?.("devicechange", this.plugged);
     if (this.useMic) {
       try { this.audio = new (window.AudioContext ?? window.webkitAudioContext)(); this.audio.resume?.().catch(() => {}); } catch { this.useMic = false; }
     }
@@ -48,6 +62,7 @@ export class Listener {
       const text = `${this.kept} ${heard}`.trim();
       if (!text || text === this.text) return;
       this.text = text;
+      this.works = true;
       this.pulse = performance.now() + 260;
       this.#quietAfter(unfinished(text) ? thinkWait : shortWait);
       this.onwords(text);
@@ -69,7 +84,7 @@ export class Listener {
       }
       if (e === "not-allowed") return this.#fail("denied");
       if (e === "service-not-allowed" || e === "language-not-supported") { off = true; return this.#fail("none"); }
-      if (this.stream && this.tries === 0) return this.#again();
+      if (this.stream && !this.works && this.tries === 0) return this.#again();
       if (e) return this.#fail("failed");
       if (performance.now() - this.began < 1000) return this.#fail("failed"); // it never listened
       this.finish();
@@ -84,28 +99,66 @@ export class Listener {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (this.over || !this.useMic) return stream.getTracks().forEach((t) => t.stop());
-      this.stream = stream;
-      this.analyser = this.audio.createAnalyser();
-      this.analyser.fftSize = 1024;
-      this.samples = new Float32Array(1024);
-      this.audio.createMediaStreamSource(stream).connect(this.analyser);
-    } catch { this.useMic = false; }
+      this.#wave(stream);
+    } catch { this.useMic = false; return; }
+    await this.#follow().catch(() => {}); // the phone's own microphone still works
+  }
+  #wave(stream) {
+    this.source?.disconnect();
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.stream = stream;
+    this.analyser = this.audio.createAnalyser();
+    this.analyser.fftSize = 1024;
+    this.samples = new Float32Array(1024);
+    this.source = this.audio.createMediaStreamSource(stream);
+    this.source.connect(this.analyser);
+    this.audio.resume?.().catch(() => {});
+  }
+  /** Moves to the AirPods when they are on, and back to the phone when they are not. The words follow the microphone. */
+  async #follow() {
+    if (this.over || !this.stream || this.moving) return;
+    this.moving = true;
+    try {
+      const track = this.stream.getAudioTracks()[0], using = track.getSettings().deviceId, { pods, gone } = await headset(using);
+      if (this.over || !this.stream) return;
+      const lost = gone || track.readyState === "ended";
+      if (pods ? pods.deviceId === using && !lost : !lost) return;
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: pods ? { deviceId: { exact: pods.deviceId } } : true });
+      if (this.over || !this.useMic) return stream.getTracks().forEach((t) => t.stop());
+      this.#wave(stream);
+      this.kept = this.text;
+      this.#restart();
+    } finally { this.moving = false; }
   }
   #closeMic() {
     this.stream?.getTracks().forEach((t) => t.stop());
-    this.stream = this.analyser = null;
+    this.stream = this.analyser = this.source = null;
     if (this.audio && this.audio.state !== "closed") this.audio.close().catch(() => {});
     this.audio = null;
   }
   #again() {
     this.tries++;
     this.useMic = false;
-    memory.set("backlog.wave", "words");
+    memory.set(waveKey, "words");
     this.#closeMic();
+    this.#restart();
+  }
+  #restart() {
+    this.loud = 0;
+    this.heardAt = undefined;
     const old = this.rec;
     this.rec = null;
-    try { old.abort(); } catch {}
-    setTimeout(() => { if (!this.over) { this.#listen(); this.#quietAfter(longWait); } }, 150);
+    try { old?.abort(); } catch {}
+    clearTimeout(this.timer);
+    clearTimeout(this.next);
+    this.next = setTimeout(() => { if (!this.over) { this.#listen(); this.#quietAfter(this.text ? thinkWait : longWait); } }, 150);
+  }
+  /** Throws the words away and listens again. Nothing is saved. */
+  clear() {
+    if (this.over || !this.text) return;
+    this.text = this.kept = "";
+    this.error = null;
+    this.#restart();
   }
 
   #measure() {
@@ -119,7 +172,7 @@ export class Listener {
     }
     this.meter.add(db, now);
     // The wave hears her but the words do not come: give the microphone to the words.
-    if (this.analyser && !this.text && this.tries === 0) {
+    if (this.analyser && !this.works && this.tries === 0) {
       if (this.meter.value > 0.35) this.loud = (this.loud ?? 0) + 20;
       if (this.loud > 1200) { this.heardAt ??= ms; if (ms - this.heardAt > 2300) this.#again(); }
     }
@@ -132,8 +185,10 @@ export class Listener {
     this.over = true;
     clearTimeout(this.timer);
     clearInterval(this.beats);
+    navigator.mediaDevices?.removeEventListener?.("devicechange", this.plugged);
     this.#closeMic();
     try { this.rec?.abort(); } catch {}
+    sound("auto");
     return true;
   }
   #fail(why) { if (this.#close()) this.onfail(why); }

@@ -14,9 +14,15 @@ const title = (text) => h("h1", { class: "page-title", tabindex: "-1" }, text);
 
 /** Words that slide to make room, so a new word never makes the old ones jump. */
 function transcript(again) {
-  const box = h("p", { class: "words" }), frame = h("div", { class: "words-frame" },
+  let box = h("p", { class: "words" });
+  const frame = h("div", { class: "words-frame" },
     h("p", { class: "words hint" }, again ? "Say just the exercise." : "Say what you did.", h("br"), again ? "I kept the numbers." : "“Leg press, three sets of twelve.”"), box);
-  return { frame, show(text) {
+  return { frame, clear() {
+    const old = box, gone = () => old.remove();
+    frame.classList.remove("has-words");
+    old.after((box = h("p", { class: "words" })));
+    old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: ease.leave, fill: "forwards" }).finished.then(gone, gone);
+  }, show(text) {
     frame.classList.add("has-words");
     const next = text.split(" "), old = [...box.children], was = old.map((s) => s.getBoundingClientRect());
     let same = 0;
@@ -62,16 +68,22 @@ export function openCapture({ changed, trouble }) {
     if (!canListen()) return type("", problems.none, again);
     const words = transcript(again), canvas = h("canvas", { class: "wave", "aria-hidden": "true" });
     const done = main("Done", () => listener?.finish());
-    done.disabled = true;
+    const clear = quiet("Clear", () => {
+      mine.clear();
+      words.clear();
+      done.disabled = clear.disabled = true;
+      dialog.querySelector(".step:not(.old) h1").focus({ preventScroll: true });
+    });
+    done.disabled = clear.disabled = true;
     const mine = (listener = new Listener({
       names: [...new Set(current().workouts.flatMap((w) => w.entries.map((e) => e.name)))],
-      words: (t) => { words.show(t); done.disabled = false; },
+      words: (t) => { words.show(t); done.disabled = clear.disabled = false; },
       end: (t) => { listener = null; use(t, again); },
       fail: (why) => { listener = null; type("", problems[why], again); },
     }));
     show("listening", null, title("I’m listening"), canvas, words.frame,
-      h("div", { class: "buttons" }, done, h("div", { class: "pair" },
-        quiet("Type it", () => { const t = mine.text; mine.cancel(); listener = null; type(t, "", again); }), quiet("Cancel", close))));
+      h("div", { class: "buttons" }, done, h("div", { class: "pair three" },
+        clear, quiet("Type it", () => { const t = mine.text; mine.cancel(); listener = null; type(t, "", again); }), quiet("Cancel", close))));
     const end = startWave(canvas, (t) => mine.level(t));
     stop = () => { end(); mine.cancel(); listener = null; };
   }

@@ -69,7 +69,7 @@ export function progress(place) {
     if (shown) { forget(shown); shown.remove(); }
     shown = all.length ? h("div", null, h("p", { class: "lead" }, "The most weight on each exercise. Tap one to see it grow."),
       h("ul", { class: "picks maxes" }, all.map((x) => h("li", null, h("button", { class: "pick", type: "button", id: `p-${x.name}`, onclick: () => openHistory(x.name) },
-        badge(x.name, 48, 1), h("span", { class: "pick-words" }, h("span", { class: "pick-name" }, x.name), h("span", { class: "pick-detail" }, dayAndYear(x.on))),
+        badge(x.name, 48, true), h("span", { class: "pick-words" }, h("span", { class: "pick-name" }, x.name), h("span", { class: "pick-detail" }, dayAndYear(x.on))),
         h("span", { class: "max" }, amount(x.name, x.max)))))))
       : h("p", { class: "empty lead" }, "Log an exercise with a weight. Your max shows here.");
     place.append(shown);

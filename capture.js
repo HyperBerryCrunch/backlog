@@ -42,7 +42,7 @@ export function openCapture({ changed, trouble }) {
 
     /** One line of the list: the drawing or the letters, the name, and a few words. With `press` it is a button. */
     function row(name, words, press) {
-      const inside = [badge(name, 48, 1), h("span", { class: "pick-words" }, h("span", { class: "pick-name" }, name), words && h("span", { class: "pick-detail" }, words))];
+      const inside = [badge(name, 48, true), h("span", { class: "pick-words" }, h("span", { class: "pick-name" }, name), words && h("span", { class: "pick-detail" }, words))];
       // The keyboard stays open: the button never takes the focus from the field.
       return h("li", null, press ? h("button", { class: "pick", type: "button", onpointerdown: (e) => { if (e.pointerType === "mouse") e.preventDefault(); }, onclick: once(press) }, inside) : h("div", { class: "pick" }, inside));
     }

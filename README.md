@@ -32,4 +32,4 @@ Plain JavaScript, with no framework and no build step. `core.js` sorts the words
 
 ## Credits
 
-- Exercise pictures: [Workout Guide](https://github.com/bryllim/workout-guide), [CC BY-SA 4.0](art/LICENSE-ASSETS). They are changed: redrawn as lines that move between poses. See [attribution](art/ATTRIBUTION.md).
+- Exercise pictures: [Workout Guide](https://github.com/bryllim/workout-guide), [CC BY-SA 4.0](art/LICENSE-ASSETS). They are changed: redrawn as lines, and shown in one still pose. See [attribution](art/ATTRIBUTION.md).

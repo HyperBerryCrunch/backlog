@@ -1,34 +1,9 @@
-// The moving pictures. One clock for all of them, and no work while they rest or are out of sight.
+// The drawings. Each one stands still in one pose. The files also hold the lines between the poses, from when the drawings moved.
 import { artFor, initials } from "./core.js";
 import { still } from "./dom.js";
 
-const speed = 1.3, hold = 1.19 / speed, pass = 0.03 / speed, move = 0.5 / speed;
 // How thick the drawings are: the first screen, and every other screen. 1 is the weight as it was drawn.
 const firstStroke = .5, stroke = .75;
-const trip = 2 * move + pass, cycle = 2 * (hold + trip);
-
-const cubic = (p, a, b) => ((1 - 3 * b + 3 * a) * p + (3 * b - 6 * a)) * p * p + 3 * a * p;
-const slope = (p, a, b) => 3 * (1 - 3 * b + 3 * a) * p * p + 2 * (3 * b - 6 * a) * p + 3 * a;
-/** in-out-cubic, cubic-bezier(.65, 0, .35, 1) */
-function curve(x) {
-  if (x <= 0 || x >= 1) return Math.min(1, Math.max(0, x));
-  let p = x;
-  for (let i = 0; i < 6; i++) p -= (cubic(p, 0.65, 0.35) - x) / Math.max(slope(p, 0.65, 0.35), 1e-3);
-  return cubic(Math.min(1, Math.max(0, p)), 0, 1);
-}
-function way(s) {
-  const one = 2 * curve(s / trip);
-  const two = s < move + pass ? curve(s / move) : 1 + curve((s - move - pass) / move);
-  return one + (two - one) * Math.min(1, pass * 6);
-}
-/** Where the pictures are at a time in seconds: 0 to 2, and how long they rest from here (0 while they move). */
-export function beat(time) {
-  const s = ((time % cycle) + cycle) % cycle;
-  if (s < hold) return { at: 0, rest: hold - s };
-  if (s < hold + trip) return { at: way(s - hold), rest: 0 };
-  if (s < 2 * hold + trip) return { at: 2, rest: 2 * hold + trip - s };
-  return { at: 2 - way(s - 2 * hold - trip), rest: 0 };
-}
 
 const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
 function hullArea(points) {
@@ -121,6 +96,14 @@ class Moves {
   }
 }
 
+// The exercises of the first screen, each in the pose that reads best as one still drawing.
+const turn = [["squat", 2], ["lat-pulldown", 2], ["treadmill-incline-walk", 0], ["bicep-curl", 0], ["leg-press", 0], ["kettlebell-swing", 0], ["seated-row", 0], ["deadlift", 1], ["forward-lunge", 0], ["machine-shoulder-press", 0]];
+/** The pose of an exercise: 0, 1 or 2, in the order of the movement. 0 reads best for most; these are the others. */
+const best = new Map([...turn,
+  ...["rack-pull", "reverse-curl", "decline-sit-up", "dragon-flag", "dumbbell-fly", "glute-focused-back-extension", "inchworm", "incline-push-up", "negative-pull-up", "skierg"].map((n) => [n, 1]),
+  ...["front-squat", "belt-squat", "smith-machine-squat", "jump-squat", "dip", "chest-dip", "weighted-dip", "assisted-dip", "bench-dip", "romanian-deadlift", "back-extension", "pallof-press", "overhead-tricep-extension", "plank-shoulder-tap", "push-up-shoulder-tap"].map((n) => [n, 2])]);
+const poseOf = (name) => best.get(name) ?? 0;
+
 const ready = new Map(), loading = new Map();
 function load(name) {
   if (!loading.has(name)) {
@@ -135,41 +118,26 @@ function load(name) {
 // ---------------------------------------------------------------- The stage
 
 const all = new Map(), seen = new Set(); // every picture on the page, and those on screen
-let frame = 0, timer = 0, ink = "#000";
+let frame = 0, ink = "#000";
 const dark = matchMedia("(prefers-color-scheme: dark)");
 const readInk = () => { ink = getComputedStyle(document.documentElement).color; };
 
-function paint(item, at) {
+function paint(item) {
   if (!item.moves) return;
   const dots = Math.min(3, devicePixelRatio || 1), wide = Math.round(item.size * 1.4 * dots);
   if (item.canvas.width !== wide) item.canvas.width = item.canvas.height = wide;
-  item.moves.draw(item.context, at, item.size, wide / (item.size * 1.4), ink, item.stroke ?? (item.pose === null ? stroke : firstStroke), item.pose !== null);
+  item.moves.draw(item.context, item.pose, item.size, wide / (item.size * 1.4), ink, item.stroke, item.framed);
+  item.done = true;
 }
-const nowAt = () => (still.matches ? { at: 1, rest: Infinity } : beat(performance.now() / 1000));
-
-function tick() {
-  frame = 0;
-  if (document.hidden || !seen.size) return;
-  const { at, rest } = nowAt();
-  let moving = false;
-  for (const item of seen) {
-    const to = item.pose ?? at;
-    moving ||= item.pose === null;
-    if (item.at !== to) { paint(item, to); if (item.moves) item.at = to; }
-  }
-  if (rest === Infinity || !moving) return;
-  if (rest > 0.03) timer = setTimeout(wake, rest * 1000 - 8);
-  else frame = requestAnimationFrame(tick);
-}
-/** Starts the loop, or lets it look again. */
+/** Draws, in the next frame, each picture on screen that is not drawn yet. */
 function wake() {
-  clearTimeout(timer);
-  if (!frame) frame = requestAnimationFrame(tick);
+  frame ||= requestAnimationFrame(() => {
+    frame = 0;
+    for (const item of seen) if (!item.done) paint(item);
+  });
 }
-const repaint = () => { readInk(); for (const i of all.values()) i.at = null; wake(); };
+const repaint = () => { readInk(); for (const i of all.values()) i.done = false; wake(); };
 dark.addEventListener("change", repaint);
-still.addEventListener("change", repaint);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) wake(); });
 addEventListener("resize", repaint);
 addEventListener("online", () => { for (const i of seen) fetchFor(i); });
 
@@ -177,9 +145,8 @@ function fetchFor(item) {
   if (item.moves) return;
   load(item.name).then((m) => {
     item.moves = m;
-    paint(item, item.pose ?? nowAt().at);
+    paint(item);
     item.canvas.classList.add("in");
-    wake();
   }, () => {}); // no picture is fine: the words are there
 }
 
@@ -187,30 +154,30 @@ const watch = new IntersectionObserver((entries) => {
   for (const e of entries) {
     const item = all.get(e.target);
     if (!item) continue;
-    if (e.isIntersecting) { seen.add(item); fetchFor(item); } else { seen.delete(item); item.canvas.width = item.canvas.height = 0; item.at = null; }
+    if (e.isIntersecting) { seen.add(item); fetchFor(item); } else { seen.delete(item); item.canvas.width = item.canvas.height = 0; item.done = false; }
   }
   wake();
 }, { rootMargin: "160px 0px" });
 
-/** A picture for a card. It is decoration: the name of the exercise is next to it. With a pose it stays still. */
-export function picture(name, size, pose = null, weight = null) {
+/** A picture in one pose. It is decoration: the name of the exercise is next to it. Framed drawings all fill the same frame, and are there at once. */
+export function picture(name, size, { pose = poseOf(name), framed = false, weight = framed ? firstStroke : stroke } = {}) {
   const canvas = document.createElement("canvas"), box = document.createElement("span");
   canvas.width = canvas.height = 0;
   box.className = "picture";
   box.style.setProperty("--size", `${size}px`);
   box.setAttribute("aria-hidden", "true");
   box.append(canvas);
-  const item = { name, size, canvas, context: canvas.getContext("2d"), moves: ready.get(name) ?? null, at: null, pose, stroke: weight };
+  const item = { name, size, canvas, context: canvas.getContext("2d"), moves: ready.get(name) ?? null, done: false, pose, framed, stroke: weight };
   all.set(box, item);
   if (all.size === 1) readInk();
-  if (item.moves) { canvas.classList.add("in", "now"); paint(item, pose ?? nowAt().at); }
-  if (pose === null) watch.observe(box); else { seen.add(item); fetchFor(item); }
+  if (item.moves) { canvas.classList.add("in", "now"); paint(item); }
+  if (!framed) watch.observe(box); else { seen.add(item); fetchFor(item); }
   return box;
 }
 /** The drawing of an exercise, or a circle with its first letters if no drawing fits. Both take the same room. */
-export function badge(name, size, pose = null) {
+export function badge(name, size, framed = false) {
   const art = artFor(name);
-  if (art) return picture(art, size, pose, pose === null ? null : stroke);
+  if (art) return picture(art, size, { framed, weight: stroke });
   const box = document.createElement("span"), circle = document.createElement("span");
   box.className = "letters";
   box.style.setProperty("--size", `${size}px`);
@@ -231,8 +198,6 @@ export function forget(root, only) {
   }
 }
 
-// Each exercise in the pose that reads best as one still drawing.
-const turn = [["squat", 2], ["lat-pulldown", 2], ["treadmill-incline-walk", 0], ["bicep-curl", 0], ["leg-press", 0], ["kettlebell-swing", 0], ["seated-row", 0], ["deadlift", 1], ["forward-lunge", 0], ["machine-shoulder-press", 0]];
 /** How the first screen moves. look: 0 carousel, 1 fade, 2 zoom, 3 rise, 4 still. move and rest are seconds. */
 export const slides = { look: 0, move: .75, rest: 2 };
 /** The first screen: still drawings that take turns. Gives back a way to stop. The sizes panel sends its own size and weight. */
@@ -245,7 +210,7 @@ export function slideshow(place, { look, move: moving, rest, size = null, stroke
   const nth = (i) => turn[(i + turn.length) % turn.length];
   let n = 0, wait = 0;
   // Places in the row: -2 waits out of sight, -1 is at the left, 0 is in the middle, 1 is at the right, 2 has left.
-  const add = (i, slot) => { const box = picture(nth(i)[0], wide(), nth(i)[1], weight); box.dataset.slot = slot; place.append(box); return box; };
+  const add = (i, slot) => { const box = picture(nth(i)[0], wide(), { pose: nth(i)[1], framed: true, weight: weight ?? firstStroke }); box.dataset.slot = slot; place.append(box); return box; };
   place.replaceChildren();
   for (const slot of [0, -1, 1]) add(n - slot, slot);
   const later = () => {

@@ -76,3 +76,4 @@
 .slides .picture { grid-area: 1 / 1; transform: translateX(calc(var(--slot, 0) * var(--size) * var(--step))); }
 .slides [data-slot="-1"] { --slot: -1; opacity: .16; }
 .slides [data-slot="1"] { --slot: 1; opacity: .16; }
+html.quoting { background: var(--accent); }

@@ -97,9 +97,10 @@ function cover() {
   const under = [...document.body.children].filter((e) => !e.inert);
   under.forEach((e) => { e.inert = true; });
   document.documentElement.classList.add("covered");
+  document.documentElement.classList.toggle("quoting", start.look === 1); // iPhone shades the strip with the clock in the color of the page
   opening = showQuote(document.body, quote(nextTurn()), start, () => {
     under.forEach((e) => { e.inert = false; });
-    document.documentElement.classList.remove("covered");
+    document.documentElement.classList.remove("covered", "quoting");
     opening = null;
   });
 }

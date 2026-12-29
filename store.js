@@ -23,4 +23,13 @@ export function save(next) {
   navigator.storage?.persist?.().catch(() => {});
   return true;
 }
+
+// Her choices. They are not part of the log, so a copy of the log does not change them.
+const choices = "backlog.settings", usual = { popups: true, quote: true };
+export function settings() {
+  try { const s = JSON.parse(localStorage.getItem(choices)); return { popups: s?.popups !== false, quote: s?.quote !== false }; } catch { return usual; }
+}
+export function setSetting(name, value) {
+  try { localStorage.setItem(choices, JSON.stringify({ ...settings(), [name]: value })); return true; } catch { return false; }
+}
 export const isLogKey = (k) => k === key || k === null;

@@ -1,7 +1,7 @@
 // Opens Back(log) with no signal. The version comes from web-tools/stamp.mjs.
-const version = "d29a73081d";
+const version = "bea72ce1ca";
 const shell = `backlog-shell-${version}`, pictures = "backlog-art-1";
-const files = ["./", "styles.css", "opening.css", "app.js", "core.js", "exercises.js", "dom.js", "art.js", "quote.js", "store.js", "capture.js", "edit.js", "manifest.json"];
+const files = ["./", "styles.css", "opening.css", "app.js", "core.js", "exercises.js", "dom.js", "art.js", "quote.js", "store.js", "capture.js", "edit.js", "pages.css", "muscles.js", "progress.js", "popup.js", "views.js", "manifest.json"];
 
 self.addEventListener("install", (e) => e.waitUntil((async () => {
   const cache = await caches.open(shell);

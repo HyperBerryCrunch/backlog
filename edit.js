@@ -1,18 +1,19 @@
 // Fix one exercise by hand.
 import { newId, newSet, putWorkout, trim } from "./core.js";
 import { h, openPage } from "./dom.js";
+import { cheer } from "./popup.js";
 import { current, reload, save } from "./store.js";
 
 const read = (text) => { const t = text.trim().replace(",", "."), n = /^\d*\.?\d*$/.test(t) && /\d/.test(t) ? Number(t) : null; return n === null ? null : Math.min(n, 9999); };
 
-export function openEdit(workoutId, entryId, { changed, trouble }) {
+export function openEdit(workoutId, entryId, { changed, trouble }, from = `e-${entryId}`) {
   const found = current().workouts.find((w) => w.id === workoutId)?.entries.find((e) => e.id === entryId);
   if (!found) return changed();
   const entry = structuredClone(found), had = current().starts[entry.name] ?? null;
   let start = had, startTouched = false;
 
   const dialog = h("dialog", { class: "page edit", "aria-labelledby": "edit-title" });
-  const close = openPage(dialog, null, document.getElementById(`e-${entryId}`));
+  const close = openPage(dialog, null, document.getElementById(from));
   const ok = h("button", { class: "bar-button strong", type: "submit" }, "Save");
 
   function number(label, value, change, whole) {
@@ -51,7 +52,8 @@ export function openEdit(workoutId, entryId, { changed, trouble }) {
 
   function store(removing) {
     reload(); // another window may have saved
-    let log = current();
+    const old = current();
+    let log = old;
     const w = log.workouts.find((x) => x.id === workoutId);
     if (w) {
       const done = { ...entry, name: entry.name.trim(), needsReview: false };
@@ -65,6 +67,7 @@ export function openEdit(workoutId, entryId, { changed, trouble }) {
     }
     changed();
     close();
+    cheer(old, log);
   }
 
   list.append(...entry.sets.map((s) => group(s)));

@@ -149,6 +149,13 @@ export const allArt = [...art.values()];
 
 // Words that change how the exercise looks. A drawing without them would show something else.
 const looks = new Set(["machine", "cable", "smith", "barbell", "dumbbell", "kettlebell", "band", "banded", "trx", "ring", "landmine", "plate", "medicine", "ball", "seated", "standing", "kneeling", "lying", "incline", "decline", "assisted", "bodyweight", "bench", "floor", "wall", "box", "overhead", "side", "reverse", "supported"].map(stem));
+/** The known exercise inside a name of her own, or null. The longest one wins: "Purple leg press machine" is a leg press. */
+export function nearest(name) {
+  const mine = new Set(wordsOf(name));
+  let hit = null, most = 0;
+  for (const [key, value] of index) { const w = key.split(" "); if (w.length > most && w.every((x) => mine.has(x))) { hit = value; most = w.length; } }
+  return hit;
+}
 const artFound = new Map();
 /** The picture for an exercise. A name of her own gets the picture of the closest known name inside it, or none:
     "Seated wide grip row" shows the seated row, and never a row with a dumbbell. */

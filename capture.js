@@ -2,7 +2,9 @@
 import { addName, clause, fullDayAndTime, note, otherName, savedLine, suggest } from "./core.js";
 import { h, openPage } from "./dom.js";
 import { badge, forget } from "./art.js";
+import { cheer } from "./popup.js";
 import { current, save } from "./store.js";
+import { muscleLine } from "./views.js";
 
 /** A step that is leaving takes no more taps, so a double tap saves once. */
 const once = (press) => (e) => { if (!e.currentTarget.closest(".old")) press(e); };
@@ -120,6 +122,8 @@ export function openCapture({ changed, trouble }) {
       h("ul", { class: "changes", tabindex: "-1" }, changes.map(changeCard)),
       h("div", { class: "buttons" }, main("Done", close), quiet("Undo", () => { if (save(old)) { changed(); close(); } else trouble(); })));
     stop = () => forget(step);
+    const party = cheer(old, log);
+    if (party) for (const li of step.querySelectorAll(".change")) if (party.names.includes(li.dataset.name)) li.querySelector(".kind").append(h("span", { class: "pill record" }, "New max"));
   }
 
   type();
@@ -132,6 +136,6 @@ const short = (c) => (c.kind === "added" ? c.detail : c.kind === "removed" || no
 function changeCard(c) {
   const detail = c.kind === "added" ? h("p", { class: "detail" }, c.detail) : c.kind === "removed" ? null
     : h("p", { class: "detail" }, !none(c.before) && h("del", null, lb(c.before)), h("ins", null, none(c.after) ? "Removed" : lb(c.after)));
-  return h("li", { class: "card change" }, h("p", { class: "kind" }, kinds[c.kind]), h("h2", { class: "name" }, c.name),
+  return h("li", { class: "card change", "data-name": c.name }, h("p", { class: "kind" }, kinds[c.kind]), h("h2", { class: "name" }, c.name), c.kind !== "removed" && muscleLine(c.name),
     detail && h("span", { class: "line" }), detail && h("div", { class: "detail-row" }, detail, badge(c.name, 84)));
 }

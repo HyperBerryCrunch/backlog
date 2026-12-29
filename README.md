@@ -15,13 +15,20 @@ Open it: https://hyperberrycrunch.github.io/backlog/
 
 Every entry can also be changed by hand.
 
+## The pages
+
+- **Log**: the newest set is on top. Each exercise shows the main muscles and the ones that help.
+- **Calendar**: every day with a log. Pull day is 3 back and 2 biceps exercises, push day is 3 chest and 2 shoulder, leg day is 3 or more and all legs.
+- **Progress**: the max weight for each exercise, with a graph and every day.
+- **Settings**: popups, the opening quote, and a copy of the log.
+
 ## Your data
 
 The sheet stays in the browser on your phone. It is not sent to this repo. Safari and the Home Screen icon keep separate sheets, so use one of them.
 
 ## How it is made
 
-Plain JavaScript, with no framework and no build step. `core.js` sorts the words. `capture.js` is the typing screen. `exercises.js` is generated, so do not edit it by hand.
+Plain JavaScript, with no framework and no build step. `core.js` sorts the words. `capture.js` is the typing screen. `progress.js` has the day labels, max weights and popup rules, `muscles.js` has the muscles, and `views.js` has the other pages. `exercises.js` is generated, so do not edit it by hand.
 
 ## Credits
 

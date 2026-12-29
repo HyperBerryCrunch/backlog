@@ -1,6 +1,6 @@
 /* The pages next to the sheet, the labels and the popups. The label colours are Apple's accessible blue, orange and green, from the same list as the purple.
    Orange and green are one step darker in light mode, so small words pass 4.5 to 1 on their own tint. */
-:root { --pull: #0040dd; --push: #b52f00; --leg: #1d7031; --ease-out-back: cubic-bezier(.34, 1.56, .64, 1); --tabs: calc(56px + env(safe-area-inset-bottom)); }
+:root { --pull: #0040dd; --push: #b52f00; --leg: #1d7031; --tabs: calc(56px + env(safe-area-inset-bottom)); }
 @media (prefers-color-scheme: dark) { :root { --pull: #409cff; --push: #ffb340; --leg: #30db5b; } }
 
 /* Labels */
@@ -21,7 +21,7 @@
 
 /* The four pages */
 .tabs { position: sticky; bottom: 0; z-index: 2; flex: none; display: grid; grid-template-columns: repeat(4, 1fr); width: 100%; height: var(--tabs); padding: 0 max(8px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(8px, env(safe-area-inset-left)); border-top: 1px solid var(--line); background: var(--page); }
-.tabs button { min-width: 0; height: 55px; border-radius: 10px; font-size: min(var(--t15), 4.2vw); font-weight: 500; color: var(--quiet); transition: opacity .18s var(--ease-out-quint); }
+.tabs button { min-width: 0; height: 55px; border-radius: 10px; font-size: min(var(--t15), 4.2vw); font-weight: 500; color: var(--quiet); }
 .tabs button[aria-current] { color: var(--purple); font-weight: 700; }
 .tabs button:active { opacity: .6; }
 .tabs button:focus-visible { outline: 3px solid var(--purple); outline-offset: -6px; }
@@ -79,23 +79,16 @@
 #page-settings .group { margin-top: 24px; }
 #page-settings .box { background: var(--fill); }
 #page-settings .note { padding: 8px 16px 0; font-size: var(--t15); line-height: 1.4; color: var(--quiet); }
-.form-row .switch { appearance: none; -webkit-appearance: none; flex: none; position: relative; min-width: 0; width: 51px; height: 31px; border-radius: 99px; background: var(--quiet); transition: background-color .18s var(--ease-out-quint); cursor: pointer; }
-.switch::before { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; transition: transform .3s var(--ease-out-quint); }
+.form-row .switch { appearance: none; -webkit-appearance: none; flex: none; position: relative; min-width: 0; width: 51px; height: 31px; border-radius: 99px; background: var(--quiet); cursor: pointer; }
+.switch::before { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; }
 .form-row .switch:checked { background: var(--accent); }
 .switch:checked::before { transform: translateX(20px); }
 .alert .buttons { margin-top: 0; }
 
 /* Popups */
-.popup { position: fixed; z-index: 10; top: calc(env(safe-area-inset-top) + 12px); left: 0; right: 0; width: min(100% - 24px, 440px); margin-inline: auto; animation: drop .6s var(--ease-out-back) both; }
+.popup { position: fixed; z-index: 10; top: calc(env(safe-area-inset-top) + 12px); left: 0; right: 0; width: min(100% - 24px, 440px); margin-inline: auto; }
 .popup-card { position: relative; display: grid; gap: 6px; width: 100%; min-height: 60px; padding: 18px 20px; border-radius: 20px; background: var(--accent); color: #fff; text-align: center; align-content: center; }
 .popup-title { font-size: var(--t20); line-height: 1.25; font-weight: 700; text-wrap: balance; }
 .popup-line { font-size: var(--t16); line-height: 1.35; text-wrap: balance; }
 .popup-card:focus-visible { outline: 3px solid var(--purple); outline-offset: 3px; }
-.popup.leaving { animation: hide .18s var(--ease-in-quad) both; }
-.paper { position: absolute; inset: 50% auto auto 50%; pointer-events: none; }
-.paper i { position: absolute; width: 8px; height: 12px; margin: -6px -4px; border-radius: 2px; background: var(--purple); animation: burst 1.6s .15s var(--ease-out-quint) both; }
-.paper i:nth-child(4n + 1) { background: var(--pull); } .paper i:nth-child(4n + 2) { background: var(--push); } .paper i:nth-child(4n + 3) { background: var(--leg); }
-@keyframes drop { from { opacity: 0; transform: translateY(-48px) scale(.9); } }
-@keyframes burst { from { opacity: 1; transform: none; } 60% { opacity: 1; } to { opacity: 0; transform: translate(var(--x), var(--y)) rotate(var(--turn)); } }
-@media (prefers-reduced-motion: reduce) { .popup { animation-name: show; } .switch::before { transition: none; } }
 @media (forced-colors: active) { .pill, .tag, .popup-card, .switch { border: 1px solid; } }

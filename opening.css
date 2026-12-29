@@ -71,28 +71,8 @@
 
 .quote[data-look="1"] .quote-by { color: rgb(255 255 255 / .85); }
 
-/* The drawings on the first screen. A slot is a place in the row: -1 comes next, 0 is in the middle, 1 was there before. */
-.slides { display: grid; justify-items: center; height: var(--size); --move: .9s; }
-.slides .picture {
-  grid-area: 1 / 1;
-  transform: translateX(calc(var(--slot, 0) * var(--size) * var(--step)));
-  transition: transform var(--move) var(--ease-in-out-cubic), opacity var(--move) var(--ease-in-out-cubic);
-}
-.slides [data-slot="-2"] { --slot: -2; opacity: 0; }
+/* The drawings on the first screen: one in the middle, and a faint one at each side. */
+.slides { display: grid; justify-items: center; height: var(--size); }
+.slides .picture { grid-area: 1 / 1; transform: translateX(calc(var(--slot, 0) * var(--size) * var(--step))); }
 .slides [data-slot="-1"] { --slot: -1; opacity: .16; }
 .slides [data-slot="1"] { --slot: 1; opacity: .16; }
-.slides [data-slot="2"] { --slot: 2; opacity: 0; }
-
-/* Every other look: the old drawing leaves first, then the next one arrives in the same place. */
-.slides:not([data-look="0"]) .picture {
-  transform: none;
-  transition: transform calc(var(--move) * .35) var(--ease-in-quad), opacity calc(var(--move) * .35) var(--ease-in-quad);
-}
-.slides:not([data-look="0"]) .picture:not([data-slot="0"]) { opacity: 0; }
-.slides:not([data-look="0"]) .picture[data-slot="0"] {
-  transition: transform calc(var(--move) * .65) var(--ease-out-quint) calc(var(--move) * .35), opacity calc(var(--move) * .65) var(--ease-out-quint) calc(var(--move) * .35);
-}
-.slides[data-look="2"] .picture:is([data-slot="-1"], [data-slot="-2"]) { transform: scale(.8); }
-.slides[data-look="2"] .picture:is([data-slot="1"], [data-slot="2"]) { transform: scale(1.1); }
-.slides[data-look="3"] .picture:is([data-slot="-1"], [data-slot="-2"]) { transform: translateY(calc(var(--size) * .2)); }
-.slides[data-look="3"] .picture:is([data-slot="1"], [data-slot="2"]) { transform: translateY(calc(var(--size) * -.2)); }

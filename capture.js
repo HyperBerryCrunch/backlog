@@ -6,8 +6,8 @@ import { cheer } from "./popup.js";
 import { current, save } from "./store.js";
 import { muscleLine } from "./views.js";
 
-/** A step that is leaving takes no more taps, so a double tap saves once. */
-const once = (press) => (e) => { if (!e.currentTarget.closest(".old")) press(e); };
+/** A step that is gone takes no more taps, so a double tap saves once. */
+const once = (press) => (e) => { if (e.currentTarget.isConnected) press(e); };
 const main = (text, press) => h("button", { class: "main", type: "button", onclick: once(press) }, text);
 const quiet = (text, press) => h("button", { class: "quiet-button", type: "button", onclick: once(press) }, text);
 const title = (text) => h("h1", { class: "page-title", tabindex: "-1" }, text);
@@ -23,14 +23,10 @@ export function openCapture({ changed, trouble }) {
   function show(name, focus, ...kids) {
     stop();
     stop = () => {};
-    const old = dialog.querySelector(".step:not(.old)"), step = h("section", { class: `step ${name}` }, kids);
-    if (old) {
-      old.classList.add("old");
-      old.inert = true;
-      setTimeout(() => { forget(old); old.remove(); }, 200);
-    }
+    const old = dialog.querySelector(".step"), step = h("section", { class: `step ${name}` }, kids);
     dialog.append(step);
     (focus ?? step.querySelector("h1")).focus({ preventScroll: true });
+    if (old) { forget(old); old.remove(); }
     return step;
   }
 

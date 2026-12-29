@@ -1,6 +1,5 @@
 // The drawings. Each one stands still in one pose. The files also hold the lines between the poses, from when the drawings moved.
 import { artFor, initials } from "./core.js";
-import { still } from "./dom.js";
 
 // How thick the drawings are: the first screen, and every other screen. 1 is the weight as it was drawn.
 const firstStroke = .5, stroke = .75;
@@ -96,12 +95,10 @@ class Moves {
   }
 }
 
-// The exercises of the first screen, each in the pose that reads best as one still drawing.
-const turn = [["squat", 2], ["lat-pulldown", 2], ["treadmill-incline-walk", 0], ["bicep-curl", 0], ["leg-press", 0], ["kettlebell-swing", 0], ["seated-row", 0], ["deadlift", 1], ["forward-lunge", 0], ["machine-shoulder-press", 0]];
 /** The pose of an exercise: 0, 1 or 2, in the order of the movement. 0 reads best for most; these are the others. */
-const best = new Map([...turn,
-  ...["rack-pull", "reverse-curl", "decline-sit-up", "dragon-flag", "dumbbell-fly", "glute-focused-back-extension", "inchworm", "incline-push-up", "negative-pull-up", "skierg"].map((n) => [n, 1]),
-  ...["front-squat", "belt-squat", "smith-machine-squat", "jump-squat", "dip", "chest-dip", "weighted-dip", "assisted-dip", "bench-dip", "romanian-deadlift", "back-extension", "pallof-press", "overhead-tricep-extension", "plank-shoulder-tap", "push-up-shoulder-tap"].map((n) => [n, 2])]);
+const best = new Map([
+  ...["deadlift", "rack-pull", "reverse-curl", "decline-sit-up", "dragon-flag", "dumbbell-fly", "glute-focused-back-extension", "inchworm", "incline-push-up", "negative-pull-up", "skierg"].map((n) => [n, 1]),
+  ...["squat", "lat-pulldown", "front-squat", "belt-squat", "smith-machine-squat", "jump-squat", "dip", "chest-dip", "weighted-dip", "assisted-dip", "bench-dip", "romanian-deadlift", "back-extension", "pallof-press", "overhead-tricep-extension", "plank-shoulder-tap", "push-up-shoulder-tap"].map((n) => [n, 2])]);
 const poseOf = (name) => best.get(name) ?? 0;
 
 const ready = new Map(), loading = new Map();
@@ -170,7 +167,7 @@ export function picture(name, size, { pose = poseOf(name), framed = false, weigh
   const item = { name, size, canvas, context: canvas.getContext("2d"), moves: ready.get(name) ?? null, done: false, pose, framed, stroke: weight };
   all.set(box, item);
   if (all.size === 1) readInk();
-  if (item.moves) { canvas.classList.add("in", "now"); paint(item); }
+  if (item.moves) { canvas.classList.add("in"); paint(item); }
   if (!framed) watch.observe(box); else { seen.add(item); fetchFor(item); }
   return box;
 }
@@ -198,57 +195,26 @@ export function forget(root, only) {
   }
 }
 
-/** How the first screen moves. look: 0 carousel, 1 fade, 2 zoom, 3 rise, 4 still. move and rest are seconds. */
-export const slides = { look: 0, move: .75, rest: 2 };
-/** The first screen: still drawings that take turns. Gives back a way to stop. The sizes panel sends its own size and weight. */
-export function slideshow(place, { look, move: moving, rest, size = null, stroke: weight = null } = slides) {
-  const stay = (moving + rest) * 1000;
-  place.dataset.look = look;
-  place.style.setProperty("--move", `${moving}s`);
+/** The first screen: one drawing in the middle, and one at each side. Gives back a way to take them away. */
+export function firstRow(place) {
+  const wide = () => Math.round(Math.min(280, innerWidth * 0.66, innerHeight * 0.34));
   place.style.setProperty("--step", frameSize.wide + frameSize.space);
-  const wide = () => size ?? Math.round(Math.min(280, innerWidth * 0.66, innerHeight * 0.34));
-  const nth = (i) => turn[(i + turn.length) % turn.length];
-  let n = 0, wait = 0;
-  // Places in the row: -2 waits out of sight, -1 is at the left, 0 is in the middle, 1 is at the right, 2 has left.
-  const add = (i, slot) => { const box = picture(nth(i)[0], wide(), { pose: nth(i)[1], framed: true, weight: weight ?? firstStroke }); box.dataset.slot = slot; place.append(box); return box; };
-  place.replaceChildren();
-  for (const slot of [0, -1, 1]) add(n - slot, slot);
-  const later = () => {
-    clearTimeout(wait);
-    if (look === 4 || still.matches || document.hidden) return;
-    wait = setTimeout(step, stay);
-    load(nth(n + 2)[0]).catch(() => {});
-  };
-  function step() {
-    // No signal: wait for the drawing, so the middle is never empty.
-    if (ready.has(nth(n + 1)[0]) && ready.has(nth(n + 2)[0]) && !document.querySelector("dialog")) {
-      for (const old of place.querySelectorAll('[data-slot="2"]')) { forget(place, old); old.remove(); }
-      add(n + 2, -2);
-      place.offsetWidth; // the new one is in its place before the row moves
-      for (const box of place.children) box.dataset.slot = +box.dataset.slot + 1;
-      n = (n + 1) % turn.length;
-    }
-    later();
-  }
+  place.replaceChildren(...[["lat-pulldown", -1], ["squat", 0], ["machine-shoulder-press", 1]].map(([name, slot]) => {
+    const box = picture(name, wide(), { framed: true });
+    box.dataset.slot = slot;
+    return box;
+  }));
   const fit = () => {
     place.style.setProperty("--size", `${wide()}px`);
     for (const b of place.children) { b.style.setProperty("--size", `${wide()}px`); const i = all.get(b); if (i) i.size = wide(); }
   };
   fit();
-  later();
   addEventListener("resize", fit);
-  document.addEventListener("visibilitychange", later);
-  still.addEventListener("change", later);
-  const stop = () => {
-    clearTimeout(wait);
+  return () => {
     removeEventListener("resize", fit);
-    document.removeEventListener("visibilitychange", later);
-    still.removeEventListener("change", later);
     forget(place);
     place.replaceChildren();
   };
-  stop.next = step; // the Play button of the sizes panel
-  return stop;
 }
 /** For the checks. */
 export const stage = { all, seen, load, Moves };

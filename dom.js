@@ -12,10 +12,14 @@ export function h(tag, props, ...kids) {
   return e;
 }
 
-export const still = matchMedia("(prefers-reduced-motion: reduce)");
-export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-export const ease = { get arrive() { return token("--ease-out-quint"); }, get leave() { return token("--ease-in-quad"); } };
+let tapped = -1e3, deaf = 0;
+/** Call when a tap takes away something under her finger. The second tap of a double tap then does nothing to what was under it. */
+export const settle = () => { const now = performance.now(); if (now - tapped < 100) deaf = now + 300; };
+addEventListener("click", (e) => {
+  if (!e.isTrusted || !e.detail) return; // a key, or a script
+  const now = performance.now();
+  if (now < deaf) { e.preventDefault(); e.stopImmediatePropagation(); } else tapped = now;
+}, true);
 
 /** Opens a full screen page over the sheet. Returns a function that closes it. */
 export function openPage(dialog, done, from) {
@@ -33,19 +37,20 @@ export function openPage(dialog, done, from) {
   v?.addEventListener("scroll", fit);
   document.documentElement.classList.add("covered");
   dialog.showModal();
-  let closing = null;
-  const close = () => (closing ??= (async () => {
-    dialog.classList.add("leaving");
+  let open = true;
+  const close = () => {
+    if (!open) return;
+    open = false;
     v?.removeEventListener("resize", fit);
     v?.removeEventListener("scroll", fit);
     done?.();
-    await wait(180);
-    document.documentElement.classList.remove("covered");
     dialog.close();
     dialog.remove();
+    document.documentElement.classList.toggle("covered", !!document.querySelector("dialog[open]")); // there can be a page under this one
     const now = back?.isConnected ? back : document.getElementById(back?.id) ?? document.getElementById("log"); // a changed card is a new card
     now?.focus({ preventScroll: true });
-  })());
+    settle();
+  };
   dialog.addEventListener("cancel", (e) => { e.preventDefault(); close(); });
   return close;
 }

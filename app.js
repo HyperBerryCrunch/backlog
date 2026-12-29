@@ -1,7 +1,7 @@
 // The sheet: today first, then every earlier day.
 import { emptyLine, fullDay, quote, sameDay, setLabel, trim, workoutOn } from "./core.js";
-import { h, openPage, still } from "./dom.js";
-import { badge, forget, slideshow } from "./art.js";
+import { h, openPage } from "./dom.js";
+import { badge, firstRow, forget } from "./art.js";
 import { openCapture } from "./capture.js";
 import { openEdit } from "./edit.js";
 import { newestFirst } from "./progress.js";
@@ -11,7 +11,7 @@ import { calendar, kindPills, muscleLine, progress, settingsPage } from "./views
 
 const today = document.querySelector("#today"), date = document.querySelector("#date"), earlier = document.querySelector("#earlier");
 const more = document.querySelector("#more"), todayKind = document.querySelector("#today-kind"), step = 14;
-let days = step, cards = new Map(), stopShow = null, tab = "sheet";
+let days = step, cards = new Map(), stopRow = null, tab = "sheet";
 
 function dayCard(workout, entry, start, place = "e") {
   const one = entry.sets.length === 1 && entry.sets[0].minutes !== null;
@@ -48,8 +48,8 @@ function drawSheet() {
   todayKind.replaceChildren(...kindPills(first));
   const blank = tab === "sheet" && !log.workouts.some((w) => w.entries.length); // nothing logged yet: one block in the middle
   document.documentElement.classList.toggle("blank", blank);
-  if (blank) stopShow ??= slideshow(document.querySelector("#show"));
-  else if (stopShow) stopShow = stopShow();
+  if (blank) stopRow ??= firstRow(document.querySelector("#show"));
+  else if (stopRow) stopRow = stopRow();
   const held = document.activeElement; // the keyboard stays on the same card
   today.replaceChildren(todayList);
   earlier.replaceChildren(...pastList);
@@ -60,8 +60,7 @@ function drawSheet() {
 function trouble() {
   const box = h("dialog", { class: "alert", role: "alertdialog", "aria-labelledby": "alert-title", "aria-describedby": "alert-text" },
     h("h2", { id: "alert-title" }, "That did not save"), h("p", { id: "alert-text" }, "Please try again."));
-  const under = document.documentElement.classList.contains("covered");
-  const close = openPage(box, () => { if (under) setTimeout(() => document.documentElement.classList.add("covered"), 190); });
+  const close = openPage(box);
   box.append(h("button", { class: "main", type: "button", autofocus: true, onclick: close }, "OK"));
   box.querySelector("button").focus();
 }
@@ -76,7 +75,7 @@ const pages = {
 };
 const tabs = [...document.querySelectorAll(".tabs button")];
 function open(name) {
-  if (name === tab) return scrollTo({ top: 0, behavior: still.matches ? "auto" : "smooth" });
+  if (name === tab) return scrollTo(0, 0);
   scrolls[tab] = scrollY;
   tab = name;
   for (const b of tabs) if (b.dataset.page === name) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");

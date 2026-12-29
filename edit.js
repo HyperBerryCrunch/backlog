@@ -1,6 +1,6 @@
 // Fix one exercise by hand.
 import { newId, newSet, putWorkout, trim } from "./core.js";
-import { h, openPage } from "./dom.js";
+import { h, openPage, settle } from "./dom.js";
 import { cheer } from "./popup.js";
 import { current, reload, save } from "./store.js";
 
@@ -28,25 +28,24 @@ export function openEdit(workoutId, entryId, { changed, trouble }, from = `e-${e
   name.addEventListener("input", () => { entry.name = name.value; ok.disabled = !name.value.trim(); });
 
   const list = h("div", { class: "sets" });
-  const count = () => [...list.querySelectorAll(".group:not(.gone) legend")].forEach((l, i) => { l.textContent = `Set ${i + 1}`; });
-  function group(s, isNew) {
-    const box = h("fieldset", { class: `group${isNew ? " new" : ""}` }, h("legend"), h("div", { class: "box" },
+  const count = () => [...list.querySelectorAll(".group legend")].forEach((l, i) => { l.textContent = `Set ${i + 1}`; });
+  function group(s) {
+    const box = h("fieldset", { class: "group" }, h("legend"), h("div", { class: "box" },
       s.minutes !== null ? number("Minutes", s.minutes, (v) => { s.minutes = v; }) : [
         number("Weight (lb)", s.weight, (v) => { s.weight = v; s.fromStart = false; }), number("Reps", s.reps, (v) => { s.reps = v; }, true)],
       h("button", { class: "form-row danger", type: "button", onclick: () => {
         entry.sets = entry.sets.filter((x) => x !== s);
-        box.classList.add("gone");
-        box.inert = true;
-        count();
         add.focus({ preventScroll: true });
-        setTimeout(() => box.remove(), 180);
+        box.remove();
+        count();
+        settle();
       } }, "Remove set")));
     return box;
   }
   const add = h("button", { class: "form-row tint", type: "button", onclick: () => {
     const s = { ...(entry.sets.at(-1) ?? newSet()), id: newId(), logged: Date.now() };
     entry.sets.push(s);
-    list.append(group(s, true));
+    list.append(group(s));
     count();
   } }, "Add a set");
 

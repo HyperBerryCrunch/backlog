@@ -136,11 +136,11 @@ function ask(title, text, yes, press) {
 }
 
 export function settingsPage(place, { changed, trouble }) {
-  const toggle = (key, label) => {
-    const box = h("input", { type: "checkbox", role: "switch", class: "switch" });
+  const toggle = (key, label, about) => {
+    const box = h("input", { type: "checkbox", role: "switch", class: "switch", "aria-labelledby": `${key}-label`, "aria-describedby": `${key}-about` });
     box.checked = settings()[key];
     box.addEventListener("change", () => { if (!setSetting(key, box.checked)) { box.checked = !box.checked; trouble(); } });
-    return h("label", { class: "form-row" }, h("span", null, label), box);
+    return h("label", { class: "form-row" }, h("span", { class: "switch-words" }, h("span", { id: `${key}-label` }, label), h("span", { class: "switch-about", id: `${key}-about` }, about)), box);
   };
   async function keep() {
     reload();
@@ -165,7 +165,7 @@ export function settingsPage(place, { changed, trouble }) {
   });
   const button = (label, press) => h("button", { class: "form-row tint", type: "button", onclick: press }, label);
   place.append(h("h1", { class: "page-title" }, "Settings"),
-    h("fieldset", { class: "group" }, h("legend", null, "Fun"), h("div", { class: "box" }, toggle("popups", "Popups when you log"), toggle("quote", "Quote when you open the app"))),
+    h("fieldset", { class: "group" }, h("legend", null, "Fun"), h("div", { class: "box" }, toggle("popups", "Popups when you log", "A little cheer for a new max, or when your sets aren’t all 10."), toggle("quote", "Quote when you open the app", "Fills the screen for a few seconds. Tap to skip it."))),
     h("fieldset", { class: "group" }, h("legend", null, "Your log"), h("div", { class: "box" }, button("Save a copy", keep), button("Bring back a copy", () => chooser.click())),
       h("p", { class: "note" }, "Your log is only on this phone. A copy keeps it safe.")), chooser);
   return { draw() {} };

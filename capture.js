@@ -1,7 +1,8 @@
 // Type it, see it, done.
-import { addName, clause, fullDayAndTime, note, otherName, savedLine, suggest } from "./core.js";
-import { h, openPage } from "./dom.js";
+import { addName, addSets, blankSet, clause, fullDayAndTime, newId, note, otherName, savedLine, suggest, timeKind, workoutOn } from "./core.js";
+import { h, openPage, settle } from "./dom.js";
 import { badge, forget } from "./art.js";
+import { number, setBoxes, setRows } from "./fields.js";
 import { cheer } from "./popup.js";
 import { current, save } from "./store.js";
 import { muscleLine } from "./views.js";
@@ -10,6 +11,7 @@ import { muscleLine } from "./views.js";
 const once = (press) => (e) => { if (e.currentTarget.isConnected) press(e); };
 const main = (text, press) => h("button", { class: "main", type: "button", onclick: once(press) }, text);
 const quiet = (text, press) => h("button", { class: "quiet-button", type: "button", onclick: once(press) }, text);
+const stay = (e) => { if (e.pointerType === "mouse") e.preventDefault(); }; // the button does not take the focus from the field
 const title = (text) => h("h1", { class: "page-title", tabindex: "-1" }, text);
 const capital = (s) => s[0].toUpperCase() + s.slice(1);
 /** Words before the name that stay when she picks a name: "delete the leg p". */
@@ -30,17 +32,18 @@ export function openCapture({ changed, trouble }) {
     return step;
   }
 
-  function type(text = "") {
+  function type(text = "", name = null) {
     const field = h("textarea", { class: "field", rows: "1", placeholder: "Leg press, 3 sets of 12", "aria-label": "What you did", enterkeyhint: "done", autocapitalize: "sentences", autocomplete: "off", autocorrect: "off", spellcheck: "false" });
     const ok = h("button", { class: "bar-button strong", type: "button", onclick: once(() => submit(field.value)) }, "Save");
     const tell = h("p", { class: "tell", role: "status" }), list = h("ul", { class: "picks" });
-    let rows = new Map(), picked = null, mine = []; // names of her own that she picked in this note
+    const details = h("div", { class: "details", tabindex: "-1", hidden: true });
+    let rows = new Map(), picked = null, form = null, mine = []; // names of her own that she picked in this note
 
     /** One line of the list: the drawing or the letters, the name, and a few words. With `press` it is a button. */
     function row(name, words, press) {
       const inside = [badge(name, 48, true), h("span", { class: "pick-words" }, h("span", { class: "pick-name" }, name), words && h("span", { class: "pick-detail" }, words))];
       // The keyboard stays open: the button never takes the focus from the field.
-      return h("li", null, press ? h("button", { class: "pick", type: "button", onpointerdown: (e) => { if (e.pointerType === "mouse") e.preventDefault(); }, onclick: once(press) }, inside) : h("div", { class: "pick" }, inside));
+      return h("li", null, press ? h("button", { class: "pick", type: "button", onpointerdown: stay, onclick: once(press) }, inside) : h("div", { class: "pick" }, inside));
     }
     /** Shows these lines. A line that was there stays, so nothing flashes. Each is [name, words, press]. */
     function put(message, items) {
@@ -51,18 +54,57 @@ export function openCapture({ changed, trouble }) {
       rows = next;
       list.replaceChildren(...next.values());
     }
+    function fill(text) {
+      field.value = text;
+      field.focus({ preventScroll: true });
+      field.setSelectionRange(text.length, text.length);
+      look();
+    }
+    /** The details of one exercise, right under its name: { text, name, sets() }. */
+    function open(name, text) {
+      const one = blankSet(current(), name), kind = timeKind(name), entry = { name, sets: [] };
+      let count = null, apart = false;
+      const box = h("div", { class: "group box" }, kind !== "minutes" && number("Sets", null, (v) => { count = v; }, true, "1"), setRows(name, one));
+      const times = [5, 10, 15, 20, 25, 30, 45, 60], minutes = box.querySelector("input");
+      const press = () => { for (const b of details.querySelectorAll(".time")) b.setAttribute("aria-pressed", String(Number(b.dataset.minutes) === one.minutes)); };
+      const same = () => Array.from({ length: Math.min(Math.max(count ?? 1, 1), 20) }, () => ({ ...one, id: newId() }));
+      if (kind === "minutes") {
+        details.replaceChildren(h("div", { class: "times", role: "group", "aria-label": "Minutes" }, times.map((n) => h("button", { class: "time", type: "button", "data-minutes": n, "aria-pressed": "false", onclick: () => { one.minutes = n; minutes.value = n; press(); } }, `${n} min`))), box);
+        minutes.addEventListener("input", press);
+      } else {
+        details.replaceChildren(box, h("div", { class: "group box" }, h("button", { class: "form-row tint", type: "button", onclick: () => {
+          apart = true;
+          entry.sets = same();
+          details.replaceChildren(...setBoxes(entry));
+          details.focus({ preventScroll: true });
+          settle();
+        } }, "Each set is different")));
+      }
+      form = { text, name, sets: () => (apart ? entry.sets : same()).filter((s) => s.reps !== null || s.weight !== null || s.minutes !== null) };
+      fill(text);
+      (kind === "minutes" ? details : box.querySelector("input")).focus({ preventScroll: true }); // minutes have buttons, so they need no keyboard
+    }
+    const filling = () => form !== null && field.value.trim() === form.text.trim();
     function pick(name) {
       const from = clause(field.value), before = field.value.slice(0, from), words = field.value.slice(from).match(lead)[0];
-      field.value = picked = `${before}${words}${name} `;
-      field.focus({ preventScroll: true });
-      field.setSelectionRange(field.value.length, field.value.length);
-      look();
+      picked = `${before}${words}${name} `;
+      if (before.trim() || words) fill(picked); else open(name, picked); // "delete Leg press" and a second exercise are typed
     }
     function look() {
       const value = field.value, now = value.slice(clause(value)).replace(lead, "").trim();
       ok.disabled = !value.trim();
+      details.hidden = !filling();
+      details.parentElement?.classList.toggle("filling", filling());
+      const top = filling() ? form.name : "";
+      if (slot.dataset.name !== top) { // the drawing and the muscles of the exercise she fills in
+        forget(slot);
+        slot.querySelectorAll(".muscles, .picture, .letters").forEach((x) => x.remove());
+        slot.dataset.name = top;
+        if (top) { slot.firstChild.append(muscleLine(top) ?? ""); slot.append(badge(top, 74)); }
+      }
       field.style.height = "auto";
       field.style.height = `${field.scrollHeight}px`;
+      if (filling()) return put("", []);
       if (value === picked) return put("Now the sets. 3x12 90 is 3 sets of 12 at 90 lb.", [[now, ""]]);
       const names = suggest(current(), now);
       if (names) {
@@ -72,22 +114,31 @@ export function openCapture({ changed, trouble }) {
       const { changes } = note(current(), value, Date.now(), {}, mine);
       put(changes.length ? "" : "Type the exercise and the numbers.", changes.map((c) => [c.name, short(c)]));
     }
+    const bare = (name) => put("There are no numbers yet.", [[name, "Add it with no numbers", () => { const old = current(); keep(null, old, addName(old, name)); }]]);
     function submit(said) {
+      if (filling()) {
+        const old = current(), sets = form.sets();
+        if (sets.length) keep(null, old, addSets(old, form.name, sets)); else bare(form.name);
+        return;
+      }
       if (!said.trim() || use(said.trim(), {}, mine)) return;
       const name = otherName(current(), said)?.name;
       picked = null;
-      if (name) put("There are no numbers yet.", [[name, "Add it with no numbers", () => { const old = current(); keep(said.trim(), old, addName(old, name)); }]]);
-      else put("Nothing saved. Type the exercise and the numbers.", []);
+      if (name) return open(name, `${name} `);
+      put("Nothing saved. Type the exercise and the numbers.", []);
       field.focus({ preventScroll: true });
     }
 
+    const slot = h("div", { class: "slot", "data-name": "" }, h("div", null, field));
     field.value = text;
     field.addEventListener("input", look);
     field.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(field.value); } });
-    const step = show("typing", field, h("header", { class: "bar" }, h("button", { class: "bar-button", type: "button", onclick: close }, "Cancel"), h("h1", { tabindex: "-1" }, "Log a set"), ok), field, tell, list);
+    details.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("input") && !e.isComposing) { e.preventDefault(); submit(field.value); } });
+    const step = show("typing", field, h("header", { class: "bar" }, h("button", { class: "bar-button", type: "button", onclick: close }, "Cancel"), h("h1", { tabindex: "-1" }, "Log a set"), ok), slot, tell, list, details);
     stop = () => forget(step);
     look();
     field.setSelectionRange(text.length, text.length);
+    if (name) open(name, `${name} `);
   }
 
   /** Saves a note, or asks about a name first. False if there is nothing to save. */
@@ -95,11 +146,13 @@ export function openCapture({ changed, trouble }) {
     const old = current(), next = note(old, said, Date.now(), answers, names);
     if (next.doubts.length) { ask(said, answers, names, next.doubts[0]); return true; }
     if (!next.changes.length) return false;
+    const [one] = next.changes, had = one.kind === "added" && workoutOn(next.log, Date.now()).entries.find((e) => e.name === one.name);
+    if (next.changes.length === 1 && had && !had.sets.length) { type("", one.name); return true; } // only a name: the details come next
     keep(said, old, next);
     return true;
   }
   function keep(said, old, { log, changes }) {
-    if (!save(log)) { trouble(); return type(said); }
+    if (!save(log)) { trouble(); if (said !== null) type(said); return; }
     changed();
     saved(said, old, log, changes);
   }
@@ -114,7 +167,7 @@ export function openCapture({ changed, trouble }) {
 
   function saved(said, old, log, changes) {
     const step = show("saved", null, title("Saved"), h("p", { class: "date" }, fullDayAndTime(Date.now())),
-      h("p", { class: "joke" }, savedLine(old, log)), h("p", { class: "said" }, `“${said}”`),
+      h("p", { class: "joke" }, savedLine(old, log)), said !== null && h("p", { class: "said" }, `“${said}”`),
       h("ul", { class: "changes", tabindex: "-1" }, changes.map(changeCard)),
       h("div", { class: "buttons" }, main("Done", close), quiet("Undo", () => { if (save(old)) { changed(); close(); } else trouble(); })));
     stop = () => forget(step);

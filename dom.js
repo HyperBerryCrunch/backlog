@@ -31,6 +31,8 @@ export function openPage(dialog, done, from) {
     if (!v || v.scale > 1.01) return;
     dialog.style.setProperty("--tall", `${v.height}px`);
     dialog.style.setProperty("--down", `${v.offsetTop}px`);
+    const at = document.activeElement;
+    if (at?.matches(".form-row input") && dialog.contains(at)) at.closest(".form-row").scrollIntoView({ block: "nearest" }); // the keyboard does not cover the row she types in
   };
   fit();
   v?.addEventListener("resize", fit);

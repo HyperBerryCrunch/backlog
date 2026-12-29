@@ -100,6 +100,21 @@ dialog { color: inherit; border: 0; padding: 0; }
 .typing .field { margin-top: 8px; }
 .tell { flex: none; margin-top: 16px; font-size: var(--t15); line-height: 1.4; color: var(--quiet); }
 .tell:empty { margin-top: 8px; }
+.times { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(4.2rem, 1fr)); gap: 8px; margin-bottom: 16px; }
+.details { padding: 12px 0 8px; outline: none; text-align: start; }
+.details .box { background: var(--fill); }
+/* With the details open, the box with the name is the top of the log card: the drawing has the same place and size. */
+.filling .slot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; padding: 18px; border-radius: 10px; background: var(--fill); }
+.filling .slot > div { flex: 1; min-width: 0; }
+.filling .slot .field { margin: -9px 0; padding: 9px 0; border-radius: 0; background: none; line-height: 1.25; font-weight: 600; }
+.filling .slot .field:focus-visible { outline: none; }
+.filling .slot:has(.field:focus-visible) { outline: 3px solid var(--purple); outline-offset: 2px; }
+.filling .tell { margin-top: 0; }
+.filling .tell:not(:empty) { margin-top: 16px; }
+.details[hidden], .form-row[hidden] { display: none; }
+.details .group { margin-bottom: 16px; }
+.time { min-height: 44px; padding: 0 4px; border-radius: 22px; background: var(--wash); color: var(--purple); font-size: 1rem; font-weight: 600; white-space: nowrap; }
+.time[aria-pressed="true"] { background: var(--accent); color: #fff; }
 .picks { flex: none; list-style: none; padding: 8px 0 0; }
 .picks li + li { border-top: 1px solid var(--line); }
 .pick { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 8px 0; text-align: start; }
@@ -136,7 +151,7 @@ dialog { color: inherit; border: 0; padding: 0; }
 .group { min-width: 0; margin-bottom: 24px; padding: 0; border: 0; }
 .group legend { padding: 0 16px 6px; font-size: var(--t15); color: var(--quiet); }
 .box { border-radius: 10px; background: var(--box); overflow: clip; }
-@media (prefers-color-scheme: light) { .page.edit { --quiet: #636368; } }
+@media (prefers-color-scheme: light) { .page.edit, .details { --quiet: #636368; } }
 .form-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 48px; padding: 0 16px; text-align: start; }
 .form-row + .form-row { border-top: 1px solid var(--line); }
 .form-row input { flex: 1; min-width: 4ch; height: 48px; padding: 0; border: 0; background: none; text-align: end; font-variant-numeric: tabular-nums; caret-color: var(--purple); }
@@ -151,5 +166,5 @@ dialog { color: inherit; border: 0; padding: 0; }
 .alert h2 { font-size: 1rem; font-weight: 600; }
 .alert p { margin: 4px 0 20px; font-size: var(--t15); color: var(--quiet); }
 
-.main:not(:disabled):active, .card.day:active, .quiet-button:active, .bar-button:active, button.form-row:active, button.pick:active { opacity: .6; }
-@media (forced-colors: active) { .card, .main, .box, .field, .letters span { border: 1px solid; } }
+.main:not(:disabled):active, .card.day:active, .quiet-button:active, .bar-button:active, button.form-row:active, button.pick:active, .time:active { opacity: .6; }
+@media (forced-colors: active) { .card, .main, .box, .field, .filling .slot, .letters span { border: 1px solid; } }

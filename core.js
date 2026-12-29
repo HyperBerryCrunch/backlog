@@ -1,6 +1,7 @@
 // The logic of Back(log): words to numbers, numbers to sets, corrections, starting weights and the saved lines.
 // It is a port of Sources/GymCore in the iPhone app, and gives the same answers. No screen code lives here.
 import { common, more, commonArt, everyday } from "./exercises.js";
+import { muscles } from "./muscles.js";
 
 const has = (list, v) => list.includes(v);
 const num = (t) => (t !== undefined && /^\d+(\.\d+)?$/.test(t) ? Number(t) : null);
@@ -183,8 +184,10 @@ const newEntry = (name, sets, needsReview) => ({ id: newId(), name, sets, needsR
 
 export function setLabel(s) {
   const parts = [];
+  const body = s.body && s.weight === null && s.reps !== null;
   if (s.weight !== null) parts.push(`${trim(s.weight)} lb`);
-  if (s.reps !== null) parts.push(s.weight === null ? `${s.reps} reps` : `× ${s.reps}`);
+  if (body) parts.push("Body weight");
+  if (s.reps !== null) parts.push(s.weight === null && !body ? `${s.reps} reps` : `× ${s.reps}`);
   if (s.minutes !== null) parts.push(s.minutes < 1 ? `${Math.round(s.minutes * 60)} sec` : `${trim(s.minutes)} min`);
   return parts.length ? parts.join(" ") : "No numbers yet";
 }
@@ -284,6 +287,42 @@ function countReps(name, t) {
   return [...t.slice(0, at + 1), "reps", ...t.slice(at + 1)];
 }
 
+/** Cardio is logged in minutes. */
+export const isCardio = (name) => muscles(name)?.main[0] === "Cardio";
+const classes = /\b(yoga|pilates|tai chi|barre|stretching|foam rolling)\b/i, holds = /plank(?!.*\b(dip|tap|jack))|wall sit|\bhold\b|\bhang\b|balance|stomach vacuum|handstand(?! push)/i;
+/** What she fills in for an exercise that takes time: "minutes" for cardio and classes, "seconds" for holds and stretches. Null for weight and reps. */
+export const timeKind = (name) => (isCardio(name) || classes.test(name) ? "minutes" : holds.test(name) || muscles(name)?.main[0] === "Stretch" ? "seconds" : null);
+
+const withLoad = /machine|cable|barbell|dumbbell|kettlebell|smith|weighted|goblet|hack|belt|landmine|medicine|plate|pendulum|zercher|assisted|banded|(front|back|overhead) squat|leg press|seated calf/i;
+const noLoad = /\b(push|pull|chin|sit|v|muscle)[- ]?ups?\b|crunch|burpee|\bdips?\b|(leg|knee) raise|mountain climber|toe touch|toes to bar|flutter kick|bird dog|dead bug|bodyweight|inverted row|doorway row|towel row|superman|nordic|walkout|glute-ham|rollout|hollow rock|bear crawl|inchworm|knee tuck|dragon flag|jackknife|windshield|heel (tap|slide)|donkey kick|fire hydrant|clamshell|frog pump|pistol|shrimp|sissy|cossack|skater squat|jump squat|(box|broad) jump|squat thrust|sprawl|crab walk|sit to stand|step-down|bridge march|snow angel|prone|rope climb|wall (walk|slide)|arm circles|leg swings|plank/i;
+const either = /squat|lunge|step up|bridge|hip thrust|calf raise|tibialis|glute kickback|back extension|hyperextension|single-leg romanian|russian twist|torso twist|side-lying|hip airplane|seated march|standing hip|trx|stability ball/i;
+/** Can she do it with only her body? "usual" if that is how it is done, "maybe" if a weight is as common, or null. */
+export const bodyWeight = (name) => (withLoad.test(name) ? null : noLoad.test(name) ? "usual" : either.test(name) ? "maybe" : null);
+/** An empty set for this exercise. Body weight is on if she did it like that the last time, or if that is how it is done. */
+export function blankSet(log, name) {
+  const done = log.workouts.filter((w) => w.entries.some((e) => e.name === name && e.sets.length)).sort((a, b) => b.date - a.date)[0];
+  const s = done && last(done.entries.find((e) => e.name === name && e.sets.length).sets);
+  return newSet(!timeKind(name) && (s ? s.body || (s.weight === null && bodyWeight(name) === "usual") : bodyWeight(name) === "usual") ? { body: true } : {});
+}
+// These are cardio that people count: "jumping jacks 20" is 20 reps.
+const counted = /high knee|\bjacks?\b|skater hop|lateral shuffle|fast feet|sprint/i;
+const timeWords = new Set(["minute", "minutes", "min", "mins", "hour", "hours", "second", "seconds", "sec", "secs"]);
+const otherUnits = new Set(["set", "sets", "x", "by", "rep", "reps", "time", "times", "pound", "pounds", "lb", "lbs", "kilo", "kilos", "kg"]);
+const noPlace = new Set(["lap", "laps", "round", "rounds", "game", "games", "hole", "holes", "mph", "percent", "level", "incline", "speed"]); // the log has no place for these
+/** "Treadmill 20" is 20 minutes, and "treadmill 30 at 3.5" is 30 minutes: the 3.5 is a speed. */
+function inMinutes(name, t) {
+  if (!isCardio(name) || counted.test(name)) return t;
+  const told = t.some((x) => timeWords.has(x)), many = t.filter((x) => num(x) !== null).length > 1, out = [];
+  for (let i = 0; i < t.length; i++) {
+    const n = num(t[i]), next = t[i + 1] ?? "";
+    if (n === null || otherUnits.has(next) || timeWords.has(next)) { out.push(t[i]); continue; }
+    if (noPlace.has(next) || (many && (!Number.isInteger(n) || (t[i - 1] === "at" && out.some((x) => num(x) !== null))))) continue;
+    out.push(t[i]);
+    if (!told && !has(["level", "seat", "speed", "incline", "number"], t[i - 1])) out.push("min");
+  }
+  return out;
+}
+
 function readSets(t, inherit = null, start = null) {
   const facts = read(t), first = facts[0];
   // "3 sets at 150: 10, 10 and 8" is three sets, not five.
@@ -297,6 +336,7 @@ function readSets(t, inherit = null, start = null) {
       weight: f.weight ?? (cardio ? null : before?.weight ?? null),
       minutes: f.minutes,
     });
+    if (!cardio && s.weight === null && before?.body) s.body = true;
     if (!cardio && f.weight === null) {
       if (s.weight === null && start !== null) { s.weight = start; s.fromStart = true; } else s.fromStart = before?.fromStart ?? false;
     }
@@ -451,7 +491,7 @@ function repair(input, mentions) {
   const facts = (x) => read(x).length > 0;
   // "The inner thigh one" and "the one where I push": here "one" is not a number.
   const ends = new Set(mentions(t, false).map((m) => m.to));
-  t = t.filter((x, i) => x !== "1" || !(ends.has(i) || has(["the", "that", "this"], t[i - 1])) || (num(t[i + 1]) !== null && !["set", "sets"].includes(t[i + 2])) || unitOf(t[i + 1]) !== null || joins.has(t[i + 1]) || t[i + 1] === "minute");
+  t = t.filter((x, i) => x !== "1" || !(ends.has(i) || has(["the", "that", "this"], t[i - 1])) || (num(t[i + 1]) !== null && !["set", "sets"].includes(t[i + 2])) || unitOf(t[i + 1]) !== null || joins.has(t[i + 1]) || has(["minute", "hour"], t[i + 1]));
   // "Let me start over": all before it goes.
   for (let i = t.length - 1; i >= 0; i--) { const n = starting(t, i, restarts); if (n) { t = t.slice(i + n); break; } }
 
@@ -667,7 +707,7 @@ export function interpret(text, old, starts = {}, customNames = [], answers = {}
   let group = []; // the sets from the last thing she said
 
   function append(t, i) {
-    const e = w.entries[i], sets = readSets(countReps(e.name, t), last(e.sets) ?? null);
+    const e = w.entries[i], sets = readSets(countReps(e.name, inMinutes(e.name, t)), last(e.sets) ?? null);
     if (sets.length) group = sets;
     e.sets.push(...sets);
     if (sets.length && e.name !== "Unnamed exercise") e.needsReview = false;
@@ -691,6 +731,7 @@ export function interpret(text, old, starts = {}, customNames = [], answers = {}
     }
     if (target !== null && !e.sets[target]) { e.needsReview = true; return; }
 
+    t.splice(0, t.length, ...inMinutes(e.name, t));
     const facts = read(t);
     if (removing && !facts.length) { if (target !== null) e.sets.splice(target, 1); else w.entries.splice(i, 1); return; }
     const f = facts[0];
@@ -719,9 +760,9 @@ export function interpret(text, old, starts = {}, customNames = [], answers = {}
       // Same value everywhere: fix every set. Mixed values: fix only the last one.
       return new Set(sets.map((s) => s[key])).size === 1 ? sets : group.length && group.every((s) => sets.includes(s)) ? group : [last(sets)];
     };
-    if (f.weight !== null) for (const s of hits("weight")) { s.weight = f.weight; s.fromStart = false; }
+    if (f.weight !== null) for (const s of hits("weight")) { s.weight = f.weight; s.fromStart = false; delete s.body; }
     if (f.reps !== null) for (const s of hits("reps")) s.reps = f.reps;
-    if (f.minutes !== null) for (const s of hits("minutes")) s.minutes = f.minutes;
+    if (f.minutes !== null) for (const s of hits("minutes")) { if (s.minutes === null && isCardio(e.name)) s.reps = s.weight = null; s.minutes = f.minutes; }
   }
 
   function run(chunk) {
@@ -733,7 +774,7 @@ export function interpret(text, old, starts = {}, customNames = [], answers = {}
     if (!chunk.correction) for (let k = ms.length - 1; k >= 0; k--) {
       const at = ms[k].from - 1;
       if (at < 0 || num(t[at]) === null || !(at === 0 || breaks.has(t[at - 1]) || has(["did", "do", "of"], t[at - 1]))) continue;
-      if (read(t.slice(ms[k].to, ms[k + 1]?.from ?? t.length)).every((f) => f.reps === null)) { t.splice(at + 1, 0, "reps", "of"); changed = true; }
+      if (read(t.slice(ms[k].to, ms[k + 1]?.from ?? t.length)).every((f) => f.reps === null)) { t.splice(at + 1, 0, isCardio(ms[k].name) && !counted.test(ms[k].name) ? "min" : "reps", "of"); changed = true; }
     }
     if (changed) ms = mentions(t, true);
 
@@ -764,7 +805,7 @@ export function interpret(text, old, starts = {}, customNames = [], answers = {}
         const o = oldValue(body), said = o ? [...body.slice(0, o.from), ",", ...body.slice(o.to)] : body; // "100, not 90"
         // "Same weight, chest press 3 sets of 10": the weight she just used.
         const shared = !p && body.some((x, i) => x === "same" && body[i + 1] === "weight") ? last(w.entries.find((e) => e.id === focus)?.sets ?? [])?.weight ?? null : null;
-        let sets = readSets(countReps(m.name, said), null, shared ?? now[m.name] ?? null);
+        let sets = readSets(countReps(m.name, inMinutes(m.name, said)), null, shared ?? now[m.name] ?? null);
         if (shared !== null) for (const s of sets) if (s.fromStart) s.fromStart = false;
         // "And the outer thigh the same": the sets of the exercise before it.
         if (!sets.length && !p && has(body, "same")) sets = (w.entries.find((e) => e.id === focus)?.sets ?? []).map((s) => ({ ...s, id: newId() }));
@@ -871,6 +912,14 @@ export function addName(log, name, date = Date.now()) {
   return { log: putWorkout(log, after), changes: diff(before, after) };
 }
 
+/** Adds sets that she filled in by hand, to the exercise of that day if it is there. */
+export function addSets(log, name, sets, date = Date.now()) {
+  const before = workoutOn(log, date), fresh = sets.map((s) => ({ ...s, id: newId(), logged: date })), at = lastIndex(before.entries, (e) => e.name === name);
+  const entries = at < 0 ? [...before.entries, newEntry(name, fresh, false)] : before.entries.map((e, i) => (i === at ? { ...e, sets: [...e.sets, ...fresh], needsReview: false } : e));
+  const after = { ...before, entries };
+  return { log: putWorkout(log, after), changes: diff(before, after) };
+}
+
 /** The part of the text she types now: from the last comma, full stop, line, "and" or "then". A comma between numbers does not count. */
 export function clause(text) {
   let at = 0;
@@ -914,6 +963,7 @@ export function parseLog(text) {
         if (!s?.id) bad();
         for (const k of ["reps", "weight", "minutes", "logged"]) if ((s[k] = maybe(s[k])) === undefined) bad();
         s.fromStart = !!s.fromStart;
+        if (s.body !== true) delete s.body;
       }
     }
   }

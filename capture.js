@@ -132,6 +132,7 @@ const short = (c) => (c.kind === "added" ? c.detail : c.kind === "removed" || no
 function changeCard(c) {
   const detail = c.kind === "added" ? h("p", { class: "detail" }, c.detail) : c.kind === "removed" ? null
     : h("p", { class: "detail" }, !none(c.before) && h("del", null, lb(c.before)), h("ins", null, none(c.after) ? "Removed" : lb(c.after)));
-  return h("li", { class: "card change", "data-name": c.name }, h("p", { class: "kind" }, kinds[c.kind]), h("h2", { class: "name" }, c.name), c.kind !== "removed" && muscleLine(c.name),
-    detail && h("span", { class: "line" }), detail && h("div", { class: "detail-row" }, detail, badge(c.name, 84)));
+  return h("li", { class: "card change", "data-name": c.name },
+    h("div", { class: "head" }, h("div", null, h("p", { class: "kind" }, kinds[c.kind]), h("h2", { class: "name" }, c.name), c.kind !== "removed" && muscleLine(c.name)), badge(c.name, 74)), // the drawing is where it is on the log
+    detail && h("span", { class: "line" }), detail);
 }

@@ -80,7 +80,7 @@ export function openCapture({ changed, trouble }) {
           settle();
         } }, "Each set is different")));
       }
-      form = { text, name, sets: () => (apart ? entry.sets : same()).filter((s) => s.reps !== null || s.weight !== null || s.minutes !== null) };
+      form = { text, name, sets: () => (apart ? entry.sets : same()).filter((s) => s.reps !== null || s.weight !== null || s.minutes !== null || "incline" in s || "resistance" in s) };
       fill(text);
       (kind === "minutes" ? details : box.querySelector("input")).focus({ preventScroll: true }); // minutes have buttons, so they need no keyboard
     }

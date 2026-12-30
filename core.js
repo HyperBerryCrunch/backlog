@@ -56,10 +56,17 @@ export function tokens(text) {
   const s = typed(text.toLowerCase().replaceAll("’", "'").replaceAll("×", " x ").replace(/(\d),(\d{3})\b/g, "$1$2"));
   const words = (s.match(/\d+(?:\.\d+)?|[a-z']+|[,.;!?\n]/g) ?? [])
     .map((w) => ("!?;\n".includes(w) ? "." : w)).filter((w) => !noise.has(w));
-  const out = numbers(homophones(long(words)));
+  const out = level(numbers(homophones(long(words))));
   // The log has no place for a distance, and "2 miles" is not 2 reps. "3 x 40 yards" is 3 sets.
   const far = (i) => num(out[i] ?? "") !== null && distance.has(out[i + 1]);
   return out.map((w, i) => (w === "x" && far(i + 1) ? "sets" : w)).filter((w, i) => !far(i) && !far(i - 1));
+}
+
+// "Resistance 8" is the level of a machine. "Resistance band curl" stays a name.
+const between = new Set(["of", "at", "to", "was", "is", "on"]);
+function level(w) {
+  const number = (i) => num(w[i] ?? "") !== null, end = (x) => x === undefined || !/^[a-z]/.test(x) || x === "and" || x === "incline";
+  return w.map((x, i) => (x === "resistance" && (number(between.has(w[i + 1]) ? i + 2 : i + 1) || (number(i - 1) && end(w[i + 1]))) ? "level" : x));
 }
 
 // Speech to text writes "to sets" and "for sets" when she says "two sets" and "four sets".
@@ -189,7 +196,8 @@ export function setLabel(s) {
   if (body) parts.push("Body weight");
   if (s.reps !== null) parts.push(s.weight === null && !body ? `${s.reps} reps` : `× ${s.reps}`);
   if (s.minutes !== null) parts.push(s.minutes < 1 ? `${Math.round(s.minutes * 60)} sec` : `${trim(s.minutes)} min`);
-  return parts.length ? parts.join(" ") : "No numbers yet";
+  const all = [parts.join(" "), ...dialKeys.filter((k) => isNumber(s[k])).map((k) => `${k} ${trim(s[k])}`)].filter(Boolean).join(" · ");
+  return all ? all[0].toUpperCase() + all.slice(1) : "No numbers yet";
 }
 export function summary(entry) {
   if (!entry.sets.length) return "No numbers yet";
@@ -316,11 +324,36 @@ function inMinutes(name, t) {
   for (let i = 0; i < t.length; i++) {
     const n = num(t[i]), next = t[i + 1] ?? "";
     if (n === null || otherUnits.has(next) || timeWords.has(next)) { out.push(t[i]); continue; }
-    if (noPlace.has(next) || (many && (!Number.isInteger(n) || (t[i - 1] === "at" && out.some((x) => num(x) !== null))))) continue;
+    if ((noPlace.has(next) && num(t[i + 2]) === null) || (many && (!Number.isInteger(n) || (t[i - 1] === "at" && out.some((x) => num(x) !== null))))) continue;
     out.push(t[i]);
     if (!told && !has(["level", "seat", "speed", "incline", "number"], t[i - 1])) out.push("min");
   }
   return out;
+}
+
+const dialKeys = ["incline", "resistance"];
+/** What she can set on a cardio machine, next to the minutes. */
+export const dials = (name) => (!isCardio(name) ? [] : dialKeys.filter((k) => (k === "incline" ? /treadmill|elliptical/i : /elliptical|(?<!assault )\bbike\b|rowing machine|skierg/i).test(name)));
+/** Takes "incline 5", "5 incline" and "resistance 8" out of the words: the other words, and the numbers. */
+function readDials(name, t) {
+  const can = dials(name), set = {}, gone = new Set();
+  const at = t.flatMap((x, i) => { const key = x === "level" ? "resistance" : x; return can.includes(key) ? [[i, key]] : []; });
+  const after = (i) => { const k = between.has(t[i + 1]) ? i + 2 : i + 1; return num(t[k]) === null || timeWords.has(t[k + 1]) ? -1 : k; };
+  const before = (i) => { const k = t[i - 1] === "percent" ? i - 2 : i - 1; return num(t[k]) === null ? -1 : k; };
+  const find = at.length && after(at.at(-1)[0]) >= 0 ? after : before; // the last one tells which side the numbers are on
+  for (const [i, key] of at) {
+    const k = find(i);
+    if (k < 0) continue;
+    set[key] = Number(t[k]);
+    for (let x = Math.min(i, k); x <= Math.max(i, k); x++) gone.add(x);
+    if (t[k + 1] === "percent") gone.add(k + 1);
+  }
+  return { rest: t.filter((_, i) => !gone.has(i)), set, any: Object.keys(set).length > 0 };
+}
+/** The sets in the words, with the incline and the resistance on each. */
+function machineSets(name, t, inherit, start) {
+  const { rest, set, any } = readDials(name, t), sets = readSets(countReps(name, inMinutes(name, rest)), inherit, start);
+  return any ? (sets.length ? sets : [newSet()]).map((s) => ({ ...s, ...set })) : sets;
 }
 
 function readSets(t, inherit = null, start = null) {
@@ -647,12 +680,13 @@ export function interpret(text, old, starts = {}, customNames = [], answers = {}
     out.forEach((m, k) => {
       const floor = out[k - 1]?.to ?? 0, roof = out[k + 1]?.from ?? t.length;
       let a = m.from, b = m.to;
+      const setting = (x) => x === "incline" && dials(m.name).includes(x); // "treadmill incline 5"
       while (a > floor && m.from - a < 4 && free(t[a - 1])) a--;
       if (a === floor && k > 0) a = m.from; // this word belongs to the name before it
-      while (b < roof && b - m.to < 4 && after.has(t[b])) b++; // "seated row wide grip"
+      while (b < roof && b - m.to < 4 && after.has(t[b]) && !setting(t[b])) b++; // "seated row wide grip"
       let more = b; // "Zumba gold 30": words we do not know, up to the number or the end
-      while (more < roof && more - m.to < 4 && (free(t[more]) || after.has(t[more]))) more++;
-      if (more === t.length || breaks.has(t[more]) || num(t[more]) !== null) b = more;
+      while (more < roof && more - m.to < 4 && !setting(t[more]) && (free(t[more]) || after.has(t[more]))) more++;
+      if (more === t.length || setting(t[more]) || breaks.has(t[more]) || num(t[more]) !== null) b = more;
       if (a === m.from && b === m.to) return;
       const words = t.slice(a, b), heard = words.join(" ");
       const near = (a < m.from && t[a].length > 4) || (b > m.to && t[b - 1].length > 3) ? soundsLike(words, custom, 0.12) : null;
@@ -707,7 +741,10 @@ export function interpret(text, old, starts = {}, customNames = [], answers = {}
   let group = []; // the sets from the last thing she said
 
   function append(t, i) {
-    const e = w.entries[i], sets = readSets(countReps(e.name, inMinutes(e.name, t)), last(e.sets) ?? null);
+    const e = w.entries[i], d = readDials(e.name, t);
+    // "Treadmill 30 minutes. Incline 5." is one set.
+    if (d.any && e.sets.length && !readSets(inMinutes(e.name, d.rest)).length) { for (const s of group.some((x) => e.sets.includes(x)) ? group : [last(e.sets)]) Object.assign(s, d.set); return; }
+    const sets = machineSets(e.name, t, last(e.sets) ?? null);
     if (sets.length) group = sets;
     e.sets.push(...sets);
     if (sets.length && e.name !== "Unnamed exercise") e.needsReview = false;
@@ -731,7 +768,12 @@ export function interpret(text, old, starts = {}, customNames = [], answers = {}
     }
     if (target !== null && !e.sets[target]) { e.needsReview = true; return; }
 
-    t.splice(0, t.length, ...inMinutes(e.name, t));
+    const d = readDials(e.name, t);
+    t.splice(0, t.length, ...inMinutes(e.name, d.rest));
+    if (d.any && !removing && e.sets.length) for (const key of Object.keys(d.set)) {
+      const same = new Set(e.sets.map((s) => s[key])).size === 1;
+      for (const s of target !== null ? [e.sets[target]] : same ? e.sets : [last(e.sets)]) s[key] = d.set[key];
+    }
     const facts = read(t);
     if (removing && !facts.length) { if (target !== null) e.sets.splice(target, 1); else w.entries.splice(i, 1); return; }
     const f = facts[0];
@@ -805,7 +847,7 @@ export function interpret(text, old, starts = {}, customNames = [], answers = {}
         const o = oldValue(body), said = o ? [...body.slice(0, o.from), ",", ...body.slice(o.to)] : body; // "100, not 90"
         // "Same weight, chest press 3 sets of 10": the weight she just used.
         const shared = !p && body.some((x, i) => x === "same" && body[i + 1] === "weight") ? last(w.entries.find((e) => e.id === focus)?.sets ?? [])?.weight ?? null : null;
-        let sets = readSets(countReps(m.name, inMinutes(m.name, said)), null, shared ?? now[m.name] ?? null);
+        let sets = machineSets(m.name, said, null, shared ?? now[m.name] ?? null);
         if (shared !== null) for (const s of sets) if (s.fromStart) s.fromStart = false;
         // "And the outer thigh the same": the sets of the exercise before it.
         if (!sets.length && !p && has(body, "same")) sets = (w.entries.find((e) => e.id === focus)?.sets ?? []).map((s) => ({ ...s, id: newId() }));
@@ -964,6 +1006,7 @@ export function parseLog(text) {
         for (const k of ["reps", "weight", "minutes", "logged"]) if ((s[k] = maybe(s[k])) === undefined) bad();
         s.fromStart = !!s.fromStart;
         if (s.body !== true) delete s.body;
+        for (const k of dialKeys) if (!isNumber(s[k])) delete s[k];
       }
     }
   }

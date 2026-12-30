@@ -1,5 +1,5 @@
 // The rows of numbers for one exercise. The page where she adds it and the page where she edits it use the same rows.
-import { bodyWeight, newId, newSet, timeKind, trim } from "./core.js";
+import { bodyWeight, dials, newId, newSet, timeKind, trim } from "./core.js";
 import { h, settle } from "./dom.js";
 
 const read = (text) => { const t = text.trim().replace(",", "."), n = /^\d*\.?\d*$/.test(t) && /\d/.test(t) ? Number(t) : null; return n === null ? null : Math.min(n, 9999); };
@@ -16,6 +16,9 @@ export function number(label, value, change, whole, empty = "None") {
 export function setRows(name, s) {
   const kind = timeKind(name) ?? (s.minutes === null ? null : s.minutes < 1 ? "seconds" : "minutes"), out = [];
   if (kind === "minutes") out.push(number("Minutes", s.minutes, (v) => { s.minutes = v; }));
+  for (const [key, label] of [["incline", "Incline"], ["resistance", "Resistance"]]) if (dials(name).includes(key) || key in s) {
+    out.push(number(label, s[key] ?? null, (v) => { if (v === null) delete s[key]; else s[key] = v; }));
+  }
   if (kind === "seconds") out.push(number("Seconds", s.minutes === null ? null : Math.round(s.minutes * 60), (v) => { s.minutes = v === null ? null : v / 60; }, true));
   if (!kind || s.weight !== null) {
     let typed = s.weight;
